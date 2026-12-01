@@ -3,7 +3,7 @@ module github.com/tphakala/agy-mcp/v2
 go 1.27
 
 require (
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	golang.org/x/sys v0.50.0
 )

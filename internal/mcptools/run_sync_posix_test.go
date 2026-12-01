@@ -4,6 +4,7 @@ package mcptools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -76,6 +77,17 @@ func structMap(t *testing.T, sc any) map[string]any {
 		t.Fatalf("structured content is %T, want map[string]any: %v", sc, sc)
 	}
 	return m
+}
+
+// assertNumber checks one number in a tool result's structured content. The
+// client decodes those numbers as json.Number rather than float64 (MEASURED
+// against go-sdk 1.9.0), so want is the exact JSON literal. A mismatch prints
+// both types, because a float64 and a json.Number of the same value print alike.
+func assertNumber(t *testing.T, m map[string]any, key string, want json.Number) {
+	t.Helper()
+	if got := m[key]; got != want {
+		t.Errorf("%s = %v (%T), want %v (%T)", key, got, got, want, want)
+	}
 }
 
 // waitForDone polls the manager directly until the job reports done with the
@@ -325,9 +337,7 @@ func TestAgyRunSyncReturnsConversationID(t *testing.T) {
 	if !ok {
 		t.Fatalf("usage = %v, want the accounting object", sc["usage"])
 	}
-	if usage["total_tokens"] != float64(15) {
-		t.Fatalf("usage.total_tokens = %v, want 15", usage["total_tokens"])
-	}
+	assertNumber(t, usage, "total_tokens", "15")
 }
 
 // killJobGroup arranges for a still-running job's process group to be SIGKILLed
@@ -426,14 +436,8 @@ func TestAgyRunSyncReportsFullUsage(t *testing.T) {
 	if !ok {
 		t.Fatalf("usage = %v, want the accounting object", sc["usage"])
 	}
-	for field, want := range map[string]float64{
-		"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
-	} {
-		if usage[field] != want {
-			t.Errorf("usage[%q] = %v, want %v", field, usage[field], want)
-		}
-	}
-	if sc["num_turns"] != float64(1) {
-		t.Errorf("num_turns = %v, want 1", sc["num_turns"])
-	}
+	assertNumber(t, usage, "input_tokens", "10")
+	assertNumber(t, usage, "output_tokens", "5")
+	assertNumber(t, usage, "total_tokens", "15")
+	assertNumber(t, sc, "num_turns", "1")
 }
