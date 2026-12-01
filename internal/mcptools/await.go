@@ -71,8 +71,11 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 		// actually the context error.
 		if cerr := ctx.Err(); cerr != nil && errors.Is(err, cerr) {
 			// The client gave up on the call; the job stays alive under its
-			// detached supervisor. Carry the job id in the error so a
-			// gracefully-cancelling client can still find the job.
+			// detached supervisor. Carry the job id in the error so a client
+			// that still reads the response can find the job. Not every client
+			// is sent one: a stdio session at protocol 2026-07-28 gets no
+			// response to a call it cancelled, while one at 2025-11-25 does
+			// (MEASURED against go-sdk 1.9.0).
 			return runSyncOutput{}, fmt.Errorf("wait cancelled; job %s is still running, wait for it with agy_wait or check it with agy_status: %w", jobID, err)
 		}
 		return runSyncOutput{}, fmt.Errorf("job %s status read failed: %w", jobID, err)

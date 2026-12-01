@@ -48,9 +48,10 @@ func TestAgyUsageOverMCP(t *testing.T) {
 		t.Fatalf("groups = %v", groups)
 	}
 	g := structMap(t, groups[0])
-	if g["level"] != "critical" || g["remaining_percent"] != float64(3) || g["window"] != "5h" {
+	if g["level"] != "critical" || g["window"] != "5h" {
 		t.Fatalf("gemini group = %v", g)
 	}
+	assertNumber(t, g, "remaining_percent", "3")
 	if got := structMap(t, groups[1])["level"]; got != "ok" {
 		t.Fatalf("other group level = %v, want ok", got)
 	}
