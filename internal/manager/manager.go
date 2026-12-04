@@ -1181,7 +1181,7 @@ func (m *Manager) restoreEvaluate(l loadedJob) {
 		// its liveness checked, so its slot cannot be restored. Log it rather than
 		// skipping silently: if such a job's supervisor is somehow still alive its
 		// gate is not held, the one gap in this method's fail-closed contract.
-		// GarbageCollect reaps the dir once it is older than the TTL.
+		// GarbageCollect decides when to reap the dir (see gcEvaluate).
 		log.Printf("restore gate: skipping job %s with unreadable meta: %v", l.id, l.metaErr)
 		return
 	}
