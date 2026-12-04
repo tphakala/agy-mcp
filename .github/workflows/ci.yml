@@ -35,14 +35,30 @@ jobs:
       # Windows omits it (no C toolchain on PATH for the race detector).
       - run: go build ./...
       - run: go vet ./...
+      # The root-package tests start a coverage-instrumented agy-mcp binary when
+      # AGY_MCP_TEST_COVERDIR is set (see main_test.go), so serve, wait-job,
+      # hook-wait and run-job lines count. The test binary's own profile cannot
+      # merge that binary's counters, so they are converted separately below.
+      # -count=1 keeps a cached root-package result from skipping the harness
+      # that creates and fills the counter directory.
       - name: Test (race)
         if: matrix.os == 'ubuntu-latest'
-        run: go test ./... -race -coverprofile=coverage.out -covermode=atomic
+        env:
+          AGY_MCP_TEST_COVERDIR: ${{ runner.temp }}/subprocess-cover
+        run: go test ./... -race -count=1 -coverprofile=coverage.out -covermode=atomic
+      # textfmt exits 0 on an empty directory, so check that counters arrived: a
+      # harness change that stops routing them would otherwise only show up as
+      # lost coverage on Codecov.
+      - name: Convert subprocess coverage
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          go tool covdata textfmt -i="${{ runner.temp }}/subprocess-cover" -o=subprocess.out
+          test "$(wc -l < subprocess.out)" -gt 1
       - name: Upload coverage to Codecov
         if: matrix.os == 'ubuntu-latest'
         uses: codecov/codecov-action@v7
         with:
-          files: coverage.out
+          files: coverage.out,subprocess.out
           fail_ci_if_error: false
       # No -race on Windows: the race detector needs a cgo C toolchain that the
       # windows-latest runner does not provide on PATH.

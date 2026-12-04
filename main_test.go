@@ -31,6 +31,43 @@ func jsonMarshalForTest(v any) ([]byte, error) { return json.MarshalIndent(v, ""
 // m.Run, so there is no race.
 var builtBin string
 
+// childCoverDirEnv names a directory that, when set, makes the harness build the
+// child binary with coverage instrumentation and collect the counters it writes
+// there. CI sets it on the coverage run and converts the directory with
+// `go tool covdata textfmt` after the tests, so lines that only the child runs
+// (serve, wait-job, hook-wait, run-job) reach the coverage upload. Unset, the
+// child is a plain build and nothing changes.
+//
+// The test binary's own profile cannot absorb these counters. MEASURED on go1.27.4:
+// the child built with -coverpkg=./... gets a different coverage meta-data hash
+// than the test binary, and the testing package merges only counter files whose
+// meta file carries the test binary's own hash (ProcessCoverTestDir in
+// GOROOT/src/internal/coverage/cfile/testsupport.go), so pointing the child at the
+// -test.gocoverdir directory leaves its lines at zero in -coverprofile output.
+const childCoverDirEnv = "AGY_MCP_TEST_COVERDIR"
+
+// childBuildArgs returns the `go build` arguments for the child binary.
+func childBuildArgs(bin string, instrument bool) []string {
+	args := []string{"build"}
+	if instrument {
+		args = append(args, "-cover", "-covermode=atomic", "-coverpkg=./...")
+	}
+	return append(args, "-o", bin, ".")
+}
+
+// routeChildCoverage sets GOCOVERDIR to dir in this process's environment, which
+// every spawn site inherits through os.Environ(), and creates it. An explicit
+// value is needed because `go test` with coverage already exports its own
+// GOCOVERDIR (cmd/go/internal/test/test.go, go1.27.4), and a coverage-instrumented
+// child started without one prints a warning to stderr instead of writing
+// counters (MEASURED on go1.27.4).
+func routeChildCoverage(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.Setenv("GOCOVERDIR", dir)
+}
+
 // buildBinary compiles the agy-mcp binary once for the whole package test run and
 // returns its path; the run-job tests share it instead of each rebuilding.
 // Lazy (built on first use) so a focused run of the pure tests below pays nothing.
@@ -53,8 +90,14 @@ var buildBinary = sync.OnceValues(func() (string, error) {
 	bin := f.Name()
 	_ = f.Close() // go build -o overwrites the placeholder file with the binary
 	builtBin = bin
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	coverDir := os.Getenv(childCoverDirEnv)
+	if out, err := exec.Command("go", childBuildArgs(bin, coverDir != "")...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build agy-mcp: %w\n%s", err, out)
+	}
+	if coverDir != "" {
+		if err := routeChildCoverage(coverDir); err != nil {
+			return "", fmt.Errorf("child coverage dir: %w", err)
+		}
 	}
 	// Exec the fresh binary once and discard the result, so the operating system
 	// pays its first-exec cost here rather than inside a test waiting on the
