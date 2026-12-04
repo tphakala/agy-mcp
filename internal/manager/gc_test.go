@@ -95,6 +95,7 @@ func TestGarbageCollectUnreadableMetaReapedOnlyPastMaxJobLifetime(t *testing.T) 
 		wantRemoved bool
 	}{
 		{name: "older than the TTL only", age: 2 * time.Hour},
+		{name: "just under the TTL plus the max job timeout", age: MaxJobTimeout},
 		{name: "older than the TTL plus the max job timeout", age: time.Hour + MaxJobTimeout + time.Hour, wantRemoved: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

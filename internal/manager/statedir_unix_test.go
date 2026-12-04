@@ -22,6 +22,7 @@ func TestVerifyStateDirAndJobDir(t *testing.T) {
 	}
 	rootPath := func(root string) string { return root }
 	jobsPath := func(root string) string { return filepath.Join(root, jobstore.JobsDir) }
+	locksPath := func(root string) string { return filepath.Join(root, locksDir) }
 	jobPath := func(root string) string { return filepath.Join(root, jobstore.JobsDir, "j") }
 
 	tests := []struct {
@@ -61,6 +62,16 @@ func TestVerifyStateDirAndJobDir(t *testing.T) {
 				return root
 			},
 			want: outcome{stateErr: true, jobErr: true, wantIn: "chmod 700", pathOf: jobsPath},
+		},
+		{
+			name: "locks writable by group",
+			mutate: func(t *testing.T, root string) string {
+				t.Helper()
+				mustChmod(t, locksPath(root), 0o770)
+				return root
+			},
+			// VerifyJobDir looks only at the job dir, jobs/ and the root.
+			want: outcome{stateErr: true, wantIn: "chmod 700", pathOf: locksPath},
 		},
 		{
 			name: "jobs is a symbolic link",
@@ -104,9 +115,9 @@ func TestVerifyStateDirAndJobDir(t *testing.T) {
 			if err := EnsurePrivateStateDir(root); err != nil {
 				t.Fatalf("EnsurePrivateStateDir: %v", err)
 			}
-			for _, sub := range []string{jobstore.JobsDir, locksDir} {
-				if fi, err := os.Stat(filepath.Join(root, sub)); err != nil || !fi.IsDir() {
-					t.Fatalf("EnsurePrivateStateDir left no %s directory: %v", sub, err)
+			for _, dir := range []string{root, jobsPath(root), locksPath(root)} {
+				if fi, err := os.Stat(dir); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+					t.Fatalf("EnsurePrivateStateDir left %s as %v, want a 0700 directory (err %v)", dir, fi, err)
 				}
 			}
 			if _, err := jobstore.New(root).Create(jobstore.Meta{ID: "j"}); err != nil {

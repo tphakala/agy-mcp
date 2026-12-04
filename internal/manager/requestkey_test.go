@@ -204,19 +204,26 @@ func TestFindIdempotentJobSkipsUnloadableEntries(t *testing.T) {
 		skipOnWin bool   // Windows strips the trailing dot, so the name cannot be staged there
 		meta      string // meta.json content; "" means no meta.json
 		age       time.Duration
+		gcOff     bool // JobTTL 0: nothing ever ends a binding, so no age skips an unreadable meta
 		wantFound bool
 	}{
 		{name: "dir without meta.json", dir: "a-nometa", wantFound: true},
 		{name: "name the store never creates", dir: "a-bad.", skipOnWin: true, wantFound: true},
 		{name: "corrupt meta, recent dir", dir: "a-corrupt", meta: "{"},
+		{name: "corrupt meta, dir just under TTL plus max job timeout", dir: "a-corrupt", meta: "{", age: MaxJobTimeout},
 		{name: "corrupt meta, dir older than TTL plus max job timeout", dir: "a-corrupt", meta: "{", age: time.Hour + MaxJobTimeout + time.Hour, wantFound: true},
+		{name: "corrupt meta, dir of any age with GC off", dir: "a-corrupt", meta: "{", age: 10 * MaxJobTimeout, gcOff: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.skipOnWin && runtime.GOOS == "windows" {
 				t.Skip("Windows strips a trailing dot from a directory name")
 			}
 			root := t.TempDir()
-			m := newManager(t, managerOpts{stateDir: root, jobTTL: time.Hour})
+			ttl := time.Hour
+			if tc.gcOff {
+				ttl = 0
+			}
+			m := newManager(t, managerOpts{stateDir: root, jobTTL: ttl})
 			if _, err := m.store.Create(jobstore.Meta{
 				ID: "j", IdempotencyKey: "k", RequestKey: requestKey(req), Cwd: req.Cwd, Args: buildAgyArgs(req),
 				Prompt: req.Prompt, PID: 999999, BootID: "old-boot", StartedAt: time.Now(),
