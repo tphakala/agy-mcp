@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 )
 
@@ -43,7 +44,7 @@ func EnsurePrivateStateDir(stateDir string) error {
 		filepath.Join(stateDir, locksDir),
 	} {
 		if err := jobstore.MkdirAllDurable(dir, 0o700); err != nil {
-			return fmt.Errorf("create state directory %s: %w", dir, err)
+			return fmt.Errorf("create state directory %s: %w (to use another location, set %s)", dir, err, config.EnvStateDir)
 		}
 	}
 	return VerifyStateDir(stateDir)

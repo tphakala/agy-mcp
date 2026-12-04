@@ -26,7 +26,7 @@ func checkPrivateDir(path string, followSymlink bool) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("check state directory %s: %w", path, err)
+		return fmt.Errorf("check state directory %s: %w (to use another location, set %s)", path, err, config.EnvStateDir)
 	}
 	if fi.Mode()&fs.ModeSymlink != 0 {
 		return fmt.Errorf("%s is a symbolic link; agy-mcp creates it as a real directory: remove the link, or set %s to another directory", path, config.EnvStateDir)

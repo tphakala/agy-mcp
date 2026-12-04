@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 )
 
@@ -189,5 +190,23 @@ func TestEnsurePrivateStateDirReportsCreateFailure(t *testing.T) {
 	err := EnsurePrivateStateDir(dir)
 	if err == nil || !strings.Contains(err.Error(), "create state directory "+dir) {
 		t.Fatalf("EnsurePrivateStateDir = %v, want a create error naming %s", err, dir)
+	}
+	if !strings.Contains(err.Error(), config.EnvStateDir) {
+		t.Errorf("create error %q does not name %s as the way to use another location", err, config.EnvStateDir)
+	}
+}
+
+// TestVerifyStateDirReportsStatFailure: a path that cannot be stat'ed for a reason
+// other than not existing (here a regular file in the middle of the path) is an
+// error that names the path and how to use another location.
+func TestVerifyStateDirReportsStatFailure(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(blocker, "state")
+	err := VerifyStateDir(dir)
+	if err == nil || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), config.EnvStateDir) {
+		t.Fatalf("VerifyStateDir = %v, want an error naming %s and %s", err, dir, config.EnvStateDir)
 	}
 }
