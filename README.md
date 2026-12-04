@@ -302,8 +302,9 @@ agy-mcp -http 127.0.0.1:8765
 
 HTTP mode is opt-in and only accepts a loopback bind address (`localhost`, `127.0.0.1`, or `::1`). A non-loopback address (including `:8765`, which binds all interfaces) is refused at startup, so it cannot be accidentally exposed.
 
-Two extra hardening layers are always available:
+On top of the loopback-only bind, HTTP mode has these protections:
 
+- **Host header check** is always on. A request whose `Host` header is not `localhost` or a loopback IP (`127.0.0.1`, `[::1]`) is rejected with `403` (protection against DNS rebinding). Point clients at `localhost`, `127.0.0.1` or `[::1]`; another hostname is rejected even if it resolves to a loopback address.
 - **Origin/CSRF protection** is always on. A state-changing cross-origin browser request (one carrying a cross-site `Sec-Fetch-Site` or a mismatched `Origin`) is rejected with `403`. Normal non-browser MCP clients (Claude Code, Cursor, the go-sdk client) send no `Origin` header and are unaffected.
 - **Optional bearer token.** Set `-http-token <token>` (or `AGY_MCP_HTTP_TOKEN`) to require `Authorization: Bearer <token>` on every request; a missing or wrong token gets `401`. The flag overrides the env var. Off by default, so the bare loopback mode stays unauthenticated.
 
