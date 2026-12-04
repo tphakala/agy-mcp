@@ -3,7 +3,6 @@ package manager
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -82,36 +81,53 @@ func TestGarbageCollectKeepsRecentOrphanDir(t *testing.T) {
 	}
 }
 
-func TestGarbageCollectKeepsExpiredJobWithUnreadableMeta(t *testing.T) {
-	m := newManager(t, managerOpts{maxConcurrency: 4, jobTTL: time.Hour})
+func TestGarbageCollectUnreadableMetaReapedOnlyPastMaxJobLifetime(t *testing.T) {
 	// meta.json is present but unparseable (a transient read error, or a legacy
 	// corrupt write). This is NOT an orphan: only a genuinely missing meta.json is.
 	// A valid long-running job's dir mtime is old because writing to out/err does
-	// not bump the directory mtime, so reaping on mtime here would delete a live job
-	// the moment a transient Load error coincided with it being past the TTL.
-	dir, err := m.store.Dir("corrupt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "meta.json"), []byte("{ not valid json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	old := time.Now().Add(-2 * time.Hour)
-	if err := os.Chtimes(dir, old, old); err != nil {
-		t.Fatal(err)
-	}
-	removed, err := m.GarbageCollect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(removed) != 0 {
-		t.Fatalf("a job with a corrupt-but-present meta must not be reaped, removed %v", removed)
-	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("dir should remain: %v", err)
+	// not bump the directory mtime, so reaping on mtime past the TTL alone would
+	// delete a live job the moment a transient Load error coincided with it being
+	// past the TTL. Only a dir older than the TTL plus the longest job a supervisor
+	// can run has no live supervisor left.
+	for _, tc := range []struct {
+		name        string
+		age         time.Duration
+		wantRemoved bool
+	}{
+		{name: "older than the TTL only", age: 2 * time.Hour},
+		{name: "older than the TTL plus the max job timeout", age: time.Hour + MaxJobTimeout + time.Hour, wantRemoved: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newManager(t, managerOpts{maxConcurrency: 4, jobTTL: time.Hour})
+			dir, err := m.store.Dir("corrupt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(jobstore.MetaPath(dir), []byte("{ not valid json"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			old := time.Now().Add(-tc.age)
+			if err := os.Chtimes(dir, old, old); err != nil {
+				t.Fatal(err)
+			}
+			removed, err := m.GarbageCollect()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, statErr := os.Stat(dir)
+			if tc.wantRemoved {
+				if len(removed) != 1 || removed[0] != "corrupt" || statErr == nil {
+					t.Fatalf("a corrupt meta past the max job lifetime should be reaped: removed %v, stat err %v", removed, statErr)
+				}
+				return
+			}
+			if len(removed) != 0 || statErr != nil {
+				t.Fatalf("a corrupt-but-present meta must not be reaped on the TTL alone: removed %v, stat err %v", removed, statErr)
+			}
+		})
 	}
 }
 
