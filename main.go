@@ -60,12 +60,18 @@ func main() {
 	}
 }
 
+// httpTokenFlagWarning is logged at startup when the bearer token was passed with
+// -http-token. A command-line value can usually be read by other local users in the
+// process list; AGY_MCP_HTTP_TOKEN is the recommended way to supply it. The warning
+// never includes the token value.
+const httpTokenFlagWarning = "-http-token puts the bearer token on the command line, where other local users can usually read it in the process list; set " + config.EnvHTTPToken + " instead"
+
 // serve resolves configuration, runs startup garbage collection, and serves the
 // MCP tools over stdio (default) or Streamable HTTP. It returns an error rather
 // than calling os.Exit so deferred cleanup (the signal stop) still runs.
 func serve() error {
 	httpAddr := flag.String("http", "", "serve over Streamable HTTP on this address (e.g. 127.0.0.1:8765) instead of stdio; bind localhost only")
-	httpToken := flag.String("http-token", "", "require Authorization: Bearer <token> in HTTP mode (overrides AGY_MCP_HTTP_TOKEN; pass an empty value to force unauthenticated)")
+	httpToken := flag.String("http-token", "", "require Authorization: Bearer <token> in HTTP mode; prefer AGY_MCP_HTTP_TOKEN, since a value given here is visible in the process list (overrides AGY_MCP_HTTP_TOKEN; pass an empty value to force unauthenticated)")
 	flag.Parse()
 
 	cfg, err := config.Resolve()
@@ -77,12 +83,19 @@ func serve() error {
 	// flag leaves the AGY_MCP_HTTP_TOKEN value untouched. flag.Visit reports only the
 	// flags actually present on the command line, which is how we tell "-http-token \"\""
 	// (explicit disable) apart from an omitted flag. Parsing flags before Resolve keeps
-	// -h working even when agy is not on PATH.
+	// -h working even when agy is not on PATH. The flag is kept for compatibility;
+	// AGY_MCP_HTTP_TOKEN is the recommended form because a flag value is visible in the
+	// process list, and a non-empty flag value logs a warning.
+	tokenFromFlag := false
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "http-token" {
 			cfg.HTTPToken = *httpToken
+			tokenFromFlag = *httpToken != ""
 		}
 	})
+	if tokenFromFlag {
+		log.Print(httpTokenFlagWarning)
+	}
 	if cfg.AgyPath == "" {
 		// Resolve deferred the lookup rather than refusing to start, so say once what
 		// that means. Without this the server looks healthy and every run fails, which
@@ -140,7 +153,7 @@ func serve() error {
 // checkLoopbackAddr rejects any HTTP bind address that is not loopback. HTTP mode
 // binds loopback only as a safety default: the bearer token is optional, so a
 // non-loopback bind could expose an unauthenticated server. This refuses to do so
-// rather than relying on the user reading the docs (set -http-token to add auth, but
+// rather than relying on the user reading the docs (set AGY_MCP_HTTP_TOKEN to add auth, but
 // the loopback restriction holds regardless).
 //
 // A hostname is re-resolved by net.Listen at bind time, so a hosts-file or DNS
