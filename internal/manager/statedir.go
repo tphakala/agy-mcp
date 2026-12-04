@@ -37,8 +37,8 @@ func VerifyStateDir(stateDir string) error {
 // Creating first means an absent root cannot be created by someone else between
 // the check and the first job. The server calls it once at startup.
 func EnsurePrivateStateDir(stateDir string) error {
+	// Creating jobs/ and locks/ creates the root too, at the same mode.
 	for _, dir := range []string{
-		stateDir,
 		filepath.Join(stateDir, jobstore.JobsDir),
 		filepath.Join(stateDir, locksDir),
 	} {
