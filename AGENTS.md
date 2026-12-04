@@ -52,6 +52,9 @@ the completion signal. Keep that order when changing the supervisor.
 The exit-code sentinels in the same file carry meaning beyond agy's own exit code; `statusFromExitCode`
 in `internal/manager/status.go` interprets them.
 
+The state root, `jobs/` and `locks/` are created 0700 and verified by `manager.VerifyStateDir` on POSIX.
+Any new directory under the state root must be created owner-only.
+
 ## Public contract rules
 
 - `failure_reason` is a closed set (the `Reason*` constants in `internal/manager/status.go`). Adding,

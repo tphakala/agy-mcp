@@ -32,8 +32,11 @@ type crossLock struct {
 	fds map[string]*os.File // key -> open lock file; one entry per key this process holds
 }
 
+// locksDir is the state-root subdirectory that holds the cross-process lock files.
+const locksDir = "locks"
+
 func newCrossLock(stateDir string) *crossLock {
-	return &crossLock{dir: filepath.Join(stateDir, "locks"), fds: map[string]*os.File{}}
+	return &crossLock{dir: filepath.Join(stateDir, locksDir), fds: map[string]*os.File{}}
 }
 
 // lockPath maps a gate key to its lock file, as <locks dir>/<sha256 of key>.lock.

@@ -35,6 +35,13 @@ func main() {
 			fmt.Fprintln(os.Stderr, "usage: agy-mcp run-job <jobDir>")
 			os.Exit(2)
 		}
+		// run-job starts no Manager, so the layout check serve and wait-job get
+		// through their own entry points is made here, before meta.json names an
+		// executable to run.
+		if err := manager.VerifyJobDir(os.Args[2]); err != nil {
+			fmt.Fprintf(os.Stderr, "run-job: %v\n", err)
+			os.Exit(1)
+		}
 		if err := supervisor.Run(os.Args[2]); err != nil {
 			fmt.Fprintf(os.Stderr, "run-job: %v\n", err)
 			os.Exit(1)
@@ -66,9 +73,10 @@ func main() {
 // never includes the token value.
 const httpTokenFlagWarning = "-http-token puts the bearer token on the command line, where other local users can usually read it in the process list; set " + config.EnvHTTPToken + " instead"
 
-// serve resolves configuration, runs startup garbage collection, and serves the
-// MCP tools over stdio (default) or Streamable HTTP. It returns an error rather
-// than calling os.Exit so deferred cleanup (the signal stop) still runs.
+// serve resolves configuration, creates and verifies the state directory, runs
+// startup garbage collection, and serves the MCP tools over stdio (default) or
+// Streamable HTTP. It returns an error rather than calling os.Exit so deferred
+// cleanup (the signal stop) still runs.
 func serve() error {
 	httpAddr := flag.String("http", "", "serve over Streamable HTTP on this address (e.g. 127.0.0.1:8765) instead of stdio; bind localhost only")
 	httpToken := flag.String("http-token", "", "require Authorization: Bearer <token> in HTTP mode; prefer AGY_MCP_HTTP_TOKEN, since a value given here is visible in the process list (overrides AGY_MCP_HTTP_TOKEN; pass an empty value to force unauthenticated)")
@@ -102,6 +110,12 @@ func serve() error {
 		// is a worse diagnostic than the startup refusal this replaced. log goes to
 		// stderr; stdout is the JSON-RPC stream in stdio mode and must stay clean.
 		log.Print("agy not found on PATH: the server will serve tool discovery, but agy_run, agy_run_sync, agy_usage, list_models, and list_agents fail until agy is installed or AGY_MCP_AGY_PATH is set")
+	}
+	// Create the state root, jobs/ and locks/ owner-only and verify them before
+	// the first scan reads or removes anything under them. A directory this
+	// process cannot create or that other users can write stops the server here.
+	if err := manager.EnsurePrivateStateDir(cfg.StateDir); err != nil {
+		return fmt.Errorf("state dir: %w", err)
 	}
 	mgr := manager.New(cfg)
 	// Run startup garbage collection and concurrency-gate restoration in one

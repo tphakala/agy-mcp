@@ -212,12 +212,14 @@ func (m *Manager) checkAgyReachable(ctx context.Context) CheckResult {
 	return CheckResult{checkAgyReachableName, CheckPass, fmt.Sprintf("model listing reachable (%d model(s))", len(models))}
 }
 
-// checkStateDir verifies the job-store root is usable. An existing dir is proven
-// writable by a probe file that is removed at once; a not-yet-created dir (a fresh
-// install that has run no job) is healthy as long as the nearest existing
-// ancestor is a writable directory, since the server creates the state dir on
-// first use. Only a state dir that exists but cannot be written, or whose parent
-// cannot be created into, is a failure.
+// checkStateDir verifies the job-store root is usable. An existing dir must be
+// private (VerifyStateDir: on POSIX systems owned by the current user and not
+// writable by group or others, with jobs/ and locks/ real directories) and is
+// then proven writable by a probe file that is removed at once; a not-yet-created
+// dir (a fresh install that has run no job) is healthy as long as the nearest
+// existing ancestor is a writable directory, since the server creates the state
+// dir at startup. Only a state dir that exists but is not private or cannot be
+// written, or whose parent cannot be created into, is a failure.
 func (m *Manager) checkStateDir() CheckResult {
 	dir := m.cfg.StateDir
 	if dir == "" {
@@ -226,6 +228,9 @@ func (m *Manager) checkStateDir() CheckResult {
 	info, err := os.Stat(dir)
 	switch {
 	case err == nil && info.IsDir():
+		if verr := VerifyStateDir(dir); verr != nil {
+			return CheckResult{checkStateDirName, CheckFail, verr.Error()}
+		}
 		if perr := probeWritable(dir); perr != nil {
 			return CheckResult{checkStateDirName, CheckFail, fmt.Sprintf("%s exists but is not writable: %v", dir, perr)}
 		}

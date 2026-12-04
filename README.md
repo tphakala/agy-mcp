@@ -286,7 +286,7 @@ Two related subcommands, useful beyond Claude Code:
 
 ## Preflight (`agy-mcp doctor`)
 
-`agy-mcp doctor` runs the read-only checks a run depends on and prints a one-line verdict for each, so a broken setup names its own cause instead of surfacing as a downstream tool error (for example `list_models` failing when `agy` is missing from PATH or not authenticated). It checks that the `agy` binary resolves, meets the version floor, and is reachable and authenticated (a model listing); that the state directory is writable; names where each effective setting came from (an environment variable or the default) without printing any secret value; warns when the environment selects ADC sign-in in a way that does not work as intended (`USE_ADC` without `AGY_ADC_AUTH`, or `AGY_ADC_AUTH` on an agy below 1.4.7; see the auth note above); and reports any stale jobs a prior crash left behind. It never starts a job or mutates job state.
+`agy-mcp doctor` runs the read-only checks a run depends on and prints a one-line verdict for each, so a broken setup names its own cause instead of surfacing as a downstream tool error (for example `list_models` failing when `agy` is missing from PATH or not authenticated). It checks that the `agy` binary resolves, meets the version floor, and is reachable and authenticated (a model listing); that the state directory is writable and, on POSIX systems, private; names where each effective setting came from (an environment variable or the default) without printing any secret value; warns when the environment selects ADC sign-in in a way that does not work as intended (`USE_ADC` without `AGY_ADC_AUTH`, or `AGY_ADC_AUTH` on an agy below 1.4.7; see the auth note above); and reports any stale jobs a prior crash left behind. It never starts a job or mutates job state.
 
 The exit code is meant for a setup script or CI: `0` when nothing is broken (a warning does not count, and a fresh install with no jobs passes), `1` when a check failed, `2` on a usage error. A `WARN` line (leftover jobs the periodic GC will reap, or an ADC environment caveat) is information, not a failure.
 
@@ -335,7 +335,7 @@ v2 requires agy 1.1.15 and drives it through `--output-format stream-json`. The 
 | Env | Default | Meaning |
 |-----|---------|---------|
 | `AGY_MCP_AGY_PATH` | `agy` on PATH | path to the agy binary |
-| `AGY_MCP_STATE_DIR` | `$XDG_STATE_HOME/agy-mcp` | job state directory |
+| `AGY_MCP_STATE_DIR` | `$XDG_STATE_HOME/agy-mcp` | job state directory; must be private, see below |
 | `AGY_MCP_DEFAULT_MODEL` | agy default | default model, as an id (`gemini-3.1-pro-high`), not a display label |
 | `AGY_MCP_HTTP_TOKEN` | (none) | optional bearer token for HTTP mode; empty = unauthenticated |
 | `AGY_MCP_SYNC_WAIT_CAP` | `90s` | inline-wait ceiling for `agy_run_sync` / `agy_wait` (the default when no `wait` is given, and the clamp for a larger one); the 90s default stays below common MCP clients' ~120s per-call timeout, and this variable raises or lowers it; a Go duration that does not parse as positive is ignored |
@@ -345,6 +345,8 @@ v2 requires agy 1.1.15 and drives it through `--output-format stream-json`. The 
 | `AGY_MCP_WAIT_READY_FILE` | (none) | absolute path `wait-job` / `hook-wait` create once their SIGINT/SIGTERM handler is installed, so a parent can signal without racing it; must be fresh per invocation, an existing file is refused rather than overwritten; empty = nothing is written |
 
 None of these variables reach agy. agy-mcp removes every variable whose name starts with `AGY_MCP_` (in any letter case on Windows) from the environment of each agy process it starts, so a hook, MCP server or wrapper that agy starts does not inherit them from agy-mcp. If such a program needs one, set it where that program is configured.
+
+On POSIX systems the state directory and its `jobs/` and `locks/` subdirectories must be owned by the user running agy-mcp and not writable by group or others, and `jobs/` and `locks/` must not be symbolic links (the state directory itself may be one; its target is checked). agy-mcp creates all three with mode 0700 when the server starts, so a default install passes. If a directory fails the check, the server and `wait-job` exit with an error naming the directory and the fix, `run-job` refuses to start agy, `hook-wait` stays silent as it does for any state directory it cannot use, and `agy-mcp doctor` reports the failure. Fix it with `chmod 700 <dir>`, or set `AGY_MCP_STATE_DIR` to another directory.
 
 ## Development
 

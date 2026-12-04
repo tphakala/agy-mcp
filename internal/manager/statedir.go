@@ -1,0 +1,69 @@
+package manager
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+)
+
+// Job directories hold prompts and agy's output, and the supervisor executes the
+// agy path recorded in each job's meta.json. A directory another user can write
+// to or replace is therefore refused on POSIX systems: the state root, its jobs/
+// and locks/ subdirectories, and a job directory must be owned by the current
+// user and not writable by group or others. jobs/ and locks/ must also be real
+// directories rather than symbolic links. The state root itself may be a link
+// (its target is checked). Windows access control is not expressed in mode bits,
+// so nothing is checked there.
+
+// VerifyStateDir checks the state root, jobs/ and locks/ under it. A directory
+// that does not exist yet passes, so a fresh install and a read-only observer are
+// not refused; EnsurePrivateStateDir creates them before the server relies on
+// them. The error names the offending path and how to fix it.
+func VerifyStateDir(stateDir string) error {
+	if err := checkPrivateDir(stateDir, true); err != nil {
+		return err
+	}
+	for _, sub := range []string{jobstore.JobsDir, locksDir} {
+		if err := checkPrivateDir(filepath.Join(stateDir, sub), false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EnsurePrivateStateDir creates the state root, jobs/ and locks/ with mode 0700
+// when they are missing, then verifies the whole layout with VerifyStateDir.
+// Creating first means an absent root cannot be created by someone else between
+// the check and the first job. The server calls it once at startup.
+func EnsurePrivateStateDir(stateDir string) error {
+	for _, dir := range []string{
+		stateDir,
+		filepath.Join(stateDir, jobstore.JobsDir),
+		filepath.Join(stateDir, locksDir),
+	} {
+		if err := jobstore.MkdirAllDurable(dir, 0o700); err != nil {
+			return fmt.Errorf("create state directory %s: %w", dir, err)
+		}
+	}
+	return VerifyStateDir(stateDir)
+}
+
+// VerifyJobDir checks a job directory, the jobs/ directory above it and the state
+// root above that, before a supervisor runs the agy path in the job's meta.json.
+// It exists for the run-job subcommand, which does not start a Manager.
+func VerifyJobDir(jobDir string) error {
+	// Absolute, so a relative job dir still names its real parents. If the working
+	// directory cannot be read the path is checked as given.
+	if abs, err := filepath.Abs(jobDir); err == nil {
+		jobDir = abs
+	}
+	jobsPath := filepath.Dir(jobDir)
+	if err := checkPrivateDir(jobDir, false); err != nil {
+		return err
+	}
+	if err := checkPrivateDir(jobsPath, false); err != nil {
+		return err
+	}
+	return checkPrivateDir(filepath.Dir(jobsPath), true)
+}

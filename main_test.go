@@ -136,10 +136,13 @@ func TestRunJobSubcommandEndToEnd(t *testing.T) {
 	}
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stdout: "E2E OK", Exit: 0})
 
-	jobDir := t.TempDir()
-	meta := jobstore.Meta{ID: filepath.Base(jobDir), AgyPath: agy, Args: []string{"-p", "x"}}
-	b, _ := jsonMarshalForTest(meta)
-	_ = os.WriteFile(jobstore.MetaPath(jobDir), b, 0o644)
+	// A job dir inside a store layout, as the server creates it: run-job verifies
+	// the directories above the job dir, and a bare t.TempDir() sits under a
+	// shared temp directory on some systems.
+	jobDir, err := jobstore.New(t.TempDir()).Create(jobstore.Meta{ID: "e2e-1", AgyPath: agy, Args: []string{"-p", "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cmd := exec.Command(bin, "run-job", jobDir)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -227,10 +230,11 @@ func TestRunJobCancelViaSignal(t *testing.T) {
 	// A fake agy that sleeps far longer than the test; with no timeout in meta,
 	// only an external cancel signal can stop it.
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stdout: "x", Sleep: 60 * time.Second})
-	jobDir := t.TempDir()
-	meta := jobstore.Meta{ID: filepath.Base(jobDir), AgyPath: agy, Args: []string{"-p", "x"}}
-	b, _ := jsonMarshalForTest(meta)
-	_ = os.WriteFile(jobstore.MetaPath(jobDir), b, 0o644)
+	// Inside a store layout, for the same reason as TestRunJobSubcommandEndToEnd.
+	jobDir, err := jobstore.New(t.TempDir()).Create(jobstore.Meta{ID: "cancel-1", AgyPath: agy, Args: []string{"-p", "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cmd := exec.Command(bin, "run-job", jobDir)
 	if err := cmd.Start(); err != nil {
