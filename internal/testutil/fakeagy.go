@@ -139,6 +139,12 @@ type FakeAgy struct {
 	// the write, so they never touch it. Mutually exclusive with IgnoreSIGTERM,
 	// whose script never records anything.
 	InvocationLog string
+
+	// EnvLog, when non-empty, is a file the run invocation overwrites with the
+	// environment the script was started with, one NAME=value line per variable
+	// (`env`). Like InvocationLog it is written only by the run invocation, never
+	// by listings or `--version`. Mutually exclusive with IgnoreSIGTERM.
+	EnvLog string
 }
 
 // FakeQuotaGroup is one quota group the fake reports for /usage.
@@ -511,8 +517,8 @@ func WriteFakeAgy(t *testing.T, cfg FakeAgy) string {
 		// combinations) so a test that sets both fails loudly rather than passing
 		// while silently exercising none of the output it staged.
 		if cfg.Stdout != "" || cfg.Stderr != "" || cfg.Status != "" || cfg.ResultError != "" || len(cfg.DeniedActions) != 0 ||
-			cfg.OmitResult || cfg.StreamChunks != 0 || len(cfg.Models) != 0 || len(cfg.Agents) != 0 || cfg.ProjectDir != "" || len(cfg.ProjectAgents) != 0 || len(cfg.Usage) != 0 || cfg.UsageRaw != "" || cfg.InvocationLog != "" {
-			t.Fatal("FakeAgy.IgnoreSIGTERM is mutually exclusive with the output fields (Stdout, Stderr, Status, ResultError, DeniedActions, OmitResult, StreamChunks, Models, Agents, ProjectDir, ProjectAgents, Usage, UsageRaw, InvocationLog): the hang-forever script never reaches them")
+			cfg.OmitResult || cfg.StreamChunks != 0 || len(cfg.Models) != 0 || len(cfg.Agents) != 0 || cfg.ProjectDir != "" || len(cfg.ProjectAgents) != 0 || len(cfg.Usage) != 0 || cfg.UsageRaw != "" || cfg.InvocationLog != "" || cfg.EnvLog != "" {
+			t.Fatal("FakeAgy.IgnoreSIGTERM is mutually exclusive with the output fields (Stdout, Stderr, Status, ResultError, DeniedActions, OmitResult, StreamChunks, Models, Agents, ProjectDir, ProjectAgents, Usage, UsageRaw, InvocationLog, EnvLog): the hang-forever script never reaches them")
 		}
 		// Trap and ignore SIGTERM, then loop forever. The inner sleep is killed by
 		// the supervisor's group SIGTERM, but bash ignores it and restarts the
@@ -559,6 +565,9 @@ func WriteFakeAgy(t *testing.T, cfg FakeAgy) string {
 	if cfg.InvocationLog != "" {
 		// The guard keeps a zero-argument call from logging one empty line.
 		record = fmt.Sprintf("{ pwd -P; [ $# -eq 0 ] || printf '%%s\\n' \"$@\"; } > %q\n", cfg.InvocationLog)
+	}
+	if cfg.EnvLog != "" {
+		record += fmt.Sprintf("env > %q\n", cfg.EnvLog)
 	}
 	script := fmt.Sprintf(`#!/usr/bin/env bash
 %s%ssleep %.3f

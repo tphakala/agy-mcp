@@ -334,3 +334,24 @@ func TestVersionOutputForMessageCutsAgyErrorNotAtLineStart(t *testing.T) {
 		})
 	}
 }
+
+// TestProbeCmdFiltersOwnEnv: a probe starts agy without agy-mcp's own AGY_MCP_*
+// settings and with the rest of the environment. It builds no process, so it
+// runs on every platform.
+func TestProbeCmdFiltersOwnEnv(t *testing.T) {
+	t.Setenv("AGY_MCP_PROBE_ENV_TEST", "x")
+	t.Setenv("AGYMCP_PROBE_KEEP", "kept")
+	cmd := probeCmd(t.Context(), "agy")
+	kept := false
+	for _, e := range cmd.Env {
+		if strings.HasPrefix(e, "AGY_MCP_") {
+			t.Errorf("probe environment carries %q", e)
+		}
+		if e == "AGYMCP_PROBE_KEEP=kept" {
+			kept = true
+		}
+	}
+	if !kept {
+		t.Error("probe environment lost AGYMCP_PROBE_KEEP, or Env is nil and inherits everything")
+	}
+}

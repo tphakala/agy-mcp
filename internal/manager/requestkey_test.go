@@ -1,7 +1,10 @@
 package manager
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -184,6 +187,74 @@ func TestFindIdempotentJobAcrossBuilds(t *testing.T) {
 			}
 			if err == nil || !strings.Contains(err.Error(), "different normalized request") {
 				t.Fatalf("findIdempotentJob err = %v, want the different-request refusal", err)
+			}
+		})
+	}
+}
+
+// TestFindIdempotentJobSkipsUnloadableEntries: a directory that cannot be the
+// job bound to a key must not block the lookup, while an unreadable meta that
+// still could be that job keeps failing closed until it is old enough that GC
+// would already have removed it.
+func TestFindIdempotentJobSkipsUnloadableEntries(t *testing.T) {
+	req := StartRequest{Prompt: "review", Cwd: t.TempDir(), IdempotencyKey: "k", Timeout: time.Minute}
+	for _, tc := range []struct {
+		name      string
+		dir       string // junk entry under jobs/, sorting before the valid job "j"
+		skipOnWin bool   // Windows strips the trailing dot, so the name cannot be staged there
+		meta      string // meta.json content; "" means no meta.json
+		age       time.Duration
+		gcOff     bool // JobTTL 0: nothing ever ends a binding, so no age skips an unreadable meta
+		wantFound bool
+	}{
+		{name: "dir without meta.json", dir: "a-nometa", wantFound: true},
+		{name: "name the store never creates", dir: "a-bad.", skipOnWin: true, wantFound: true},
+		{name: "corrupt meta, recent dir", dir: "a-corrupt", meta: "{"},
+		{name: "corrupt meta, dir just under TTL plus max job timeout", dir: "a-corrupt", meta: "{", age: MaxJobTimeout},
+		{name: "corrupt meta, dir older than TTL plus max job timeout", dir: "a-corrupt", meta: "{", age: time.Hour + MaxJobTimeout + time.Hour, wantFound: true},
+		{name: "corrupt meta, dir of any age with GC off", dir: "a-corrupt", meta: "{", age: 10 * MaxJobTimeout, gcOff: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.skipOnWin && runtime.GOOS == "windows" {
+				t.Skip("Windows strips a trailing dot from a directory name")
+			}
+			root := t.TempDir()
+			ttl := time.Hour
+			if tc.gcOff {
+				ttl = 0
+			}
+			m := newManager(t, managerOpts{stateDir: root, jobTTL: ttl})
+			if _, err := m.store.Create(jobstore.Meta{
+				ID: "j", IdempotencyKey: "k", RequestKey: requestKey(req), Cwd: req.Cwd, Args: buildAgyArgs(req),
+				Prompt: req.Prompt, PID: 999999, BootID: "old-boot", StartedAt: time.Now(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			junk := filepath.Join(root, jobstore.JobsDir, tc.dir)
+			if err := os.MkdirAll(junk, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tc.meta != "" {
+				if err := os.WriteFile(jobstore.MetaPath(junk), []byte(tc.meta), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.age > 0 {
+				old := time.Now().Add(-tc.age)
+				if err := os.Chtimes(junk, old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			job, found, err := m.findIdempotentJob(req, buildAgyArgs(req))
+			if tc.wantFound {
+				if err != nil || !found || job.ID != "j" {
+					t.Fatalf("findIdempotentJob = %+v, %v, %v; want job j", job, found, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "while resolving idempotency_key") {
+				t.Fatalf("findIdempotentJob err = %v, want a fail-closed read error", err)
 			}
 		})
 	}

@@ -39,11 +39,6 @@ type runInput struct {
 	IdempotencyKey string   `json:"idempotency_key,omitempty" jsonschema:"optional retry token for agy-mcp job creation. Reusing the same key with the same normalized run request returns the existing job instead of starting another; reusing it with a different request is rejected. Keys are remembered while the job remains in the job store (24h by default). Use this when a transport failure could leave it ambiguous whether a run already started"`
 }
 
-// maxJobTimeout caps a client-supplied per-job timeout. It bounds both the agy
-// --print-timeout and the supervisor's hard-kill deadline, so a typo like "1000h"
-// cannot leave a hung job uncollectable for weeks.
-const maxJobTimeout = 24 * time.Hour
-
 // agy --mode takes accept-edits, auto and plan (agy --help, 1.4.6 and 1.4.8). agy-mcp
 // forwards only accept-edits; toStartRequest refuses the others at the tool
 // boundary with a clear message rather than letting them reach agy, which
@@ -219,8 +214,8 @@ func (in runInput) toStartRequest() (manager.StartRequest, error) {
 		if err != nil {
 			return manager.StartRequest{}, err
 		}
-		if d > maxJobTimeout {
-			return manager.StartRequest{}, fmt.Errorf("timeout %q exceeds the maximum of %s", in.Timeout, maxJobTimeout)
+		if d > manager.MaxJobTimeout {
+			return manager.StartRequest{}, fmt.Errorf("timeout %q exceeds the maximum of %s", in.Timeout, manager.MaxJobTimeout)
 		}
 		req.Timeout = d
 	}

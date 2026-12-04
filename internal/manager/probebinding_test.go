@@ -11,8 +11,8 @@ import (
 )
 
 // The console-window suppression #158 added is only real if every agy spawn in
-// this package goes through probeCmd, which is where proc.ConfigureNoWindow is
-// applied. probeCmd's own Windows test pins that the helper sets the flag; this
+// this package goes through probeCmd, which is where proc.ConfigureNoWindow and
+// the environment filter are applied. probeCmd's own Windows test pins that the helper sets the flag; this
 // pins that the probes actually use the helper.
 //
 // Without it the binding is invisible to the suite: replacing probeCmd with a

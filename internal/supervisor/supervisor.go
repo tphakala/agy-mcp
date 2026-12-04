@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 	"github.com/tphakala/agy-mcp/v2/internal/proc"
 )
@@ -274,7 +275,9 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 	args := ensureStreamJSON(m.Args)
 	cmd := exec.Command(m.AgyPath, args...)
 	cmd.Dir = m.Cwd
-	cmd.Env = os.Environ() // agy needs HOME/PATH and its OAuth/API credentials
+	// agy needs HOME, PATH and its sign-in credentials from the environment;
+	// agy-mcp's own AGY_MCP_* settings are removed.
+	cmd.Env = config.AgyEnv(os.Environ())
 	cmd.Stdin = devnull
 	cmd.Stderr = errF
 	// agy runs with --output-format stream-json, so stdout is an event stream to

@@ -58,11 +58,16 @@ func waitJobMain(args []string, stdout, stderr io.Writer) int {
 // resolveWaitManager builds the wait-only manager (the lighter ResolveWait
 // config plus manager.New) shared by the wait subcommands. Both wait-job and
 // hook-wait observe the job store without ever execing agy, so they resolve the
-// wait config rather than the full one.
+// wait config rather than the full one. The state directory is verified first
+// (manager.VerifyStateDir); hook-wait stays quiet on any error from here, as it
+// does for every state directory it cannot use.
 func resolveWaitManager() (*manager.Manager, error) {
 	cfg, err := config.ResolveWait()
 	if err != nil {
 		return nil, err
+	}
+	if err := manager.VerifyStateDir(cfg.StateDir); err != nil {
+		return nil, fmt.Errorf("state dir: %w", err)
 	}
 	return manager.New(cfg), nil
 }

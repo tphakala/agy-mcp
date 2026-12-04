@@ -25,6 +25,23 @@ import (
 	"github.com/tphakala/agy-mcp/v2/internal/proc"
 )
 
+// MaxJobTimeout caps a client-supplied per-job timeout. It bounds both the agy
+// --print-timeout and the supervisor's hard-kill deadline, so a typo like "1000h"
+// cannot leave a hung job uncollectable for weeks. The MCP tools enforce it when
+// they build a StartRequest; StartJob itself does not check it. GC relies on that
+// cap to decide when a job dir whose meta cannot be read can no longer have a live
+// supervisor (see unreadableCutoff), so raising it lengthens that wait.
+const MaxJobTimeout = 24 * time.Hour
+
+// unreadableCutoff turns the GC cutoff (now minus JobTTL) into the one for a job
+// dir whose meta.json exists but cannot be read, so its StartedAt is unknown. The
+// dir mtime is never earlier than the dir's creation, which precedes the job's
+// start. A supervisor ends within MaxJobTimeout plus its kill and drain graces
+// of starting (about 24h15s; JobTTL is the margin over the graces), so a dir
+// last modified more than JobTTL plus MaxJobTimeout ago has no live supervisor,
+// and had its meta been readable GC would already have removed it.
+func unreadableCutoff(ttlCutoff time.Time) time.Time { return ttlCutoff.Add(-MaxJobTimeout) }
+
 // Manager coordinates jobs backed by an on-disk store.
 type Manager struct {
 	cfg       config.Config
@@ -198,10 +215,12 @@ func (m *Manager) markAgyVerified(agy string) {
 }
 
 // probeCmd builds the command for one of the manager's short-lived agy probes.
-// It exists so the console-window suppression both probes need is applied in one
-// place a test can inspect, rather than being remembered separately at each site.
+// Every probe is built here so the console-window suppression and the
+// environment filter apply in one place a test can inspect, rather than being
+// remembered separately at each site.
 func probeCmd(ctx context.Context, agy string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, agy, args...)
+	cmd.Env = config.AgyEnv(os.Environ())
 	proc.ConfigureNoWindow(cmd)
 	return cmd
 }
@@ -457,9 +476,14 @@ func (m *Manager) conversationLive(convID string) (bool, error) {
 // findIdempotentJob returns the existing job bound to req.IdempotencyKey. The
 // key is an at-most-once creation token, not an agy argument: request identity is
 // the request key, which covers the normalized cwd; a keyless job is compared by
-// cwd and args (see sameRequest). Any
-// unreadable job makes the lookup fail closed because it could be the binding
-// this retry needs to find.
+// cwd and args (see sameRequest).
+//
+// A job dir the scan cannot load makes the lookup fail closed, because it could be
+// the binding this retry needs to find, except where skipUnloadable shows it
+// cannot be. The caller holds the key's claim (claimIdempotency), and a job bound
+// to the key has its meta.json written and its PID recorded before its creator
+// releases that claim, so a dir with no meta.json is never a live binding of this
+// key.
 func (m *Manager) findIdempotentJob(req StartRequest, args []string) (Job, bool, error) {
 	if req.IdempotencyKey == "" {
 		return Job{}, false, nil
@@ -471,6 +495,9 @@ func (m *Manager) findIdempotentJob(req StartRequest, args []string) (Job, bool,
 	for _, id := range ids {
 		meta, err := m.store.Load(id)
 		if err != nil {
+			if m.skipUnloadable(id, err) {
+				continue
+			}
 			return Job{}, false, fmt.Errorf("read job %s while resolving idempotency_key %q: %w", id, req.IdempotencyKey, err)
 		}
 		if meta.IdempotencyKey != req.IdempotencyKey {
@@ -498,6 +525,34 @@ func (m *Manager) findIdempotentJob(req StartRequest, args []string) (Job, bool,
 		return Job{ID: id, ConversationID: st.ConversationID, State: st.State}, true, nil
 	}
 	return Job{}, false, nil
+}
+
+// skipUnloadable reports whether the idempotency scan may skip a job dir that
+// failed to load with err without risking a second run for a live binding. The
+// caller holds the key's claim, so:
+//   - a name the store never creates (ErrInvalidID) is not a job;
+//   - a dir with no meta.json is a crash orphan, another key's job still inside
+//     Create, or a dir GC removed between List and Load, never a bound job of this
+//     key (see findIdempotentJob);
+//   - any other failure (an unparseable or transiently unreadable meta.json) may
+//     hide a binding that is still valid, so it is skipped only once the dir is
+//     older than JobTTL plus MaxJobTimeout. Its dir was created that long ago, so
+//     had its meta been readable GC would already have removed the job, which ends
+//     the binding anyway (see unreadableCutoff). With GC disabled (JobTTL <= 0)
+//     nothing ends a binding, so such a dir is never skipped.
+func (m *Manager) skipUnloadable(id string, err error) bool {
+	switch {
+	case errors.Is(err, jobstore.ErrInvalidID):
+		log.Printf("idempotency check: skipping %q, not a job directory name", id)
+		return true
+	case errors.Is(err, fs.ErrNotExist):
+		log.Printf("idempotency check: skipping job %s with no meta.json", id)
+		return true
+	case m.cfg.JobTTL > 0 && m.dirOlderThan(id, unreadableCutoff(time.Now().Add(-m.cfg.JobTTL))):
+		log.Printf("idempotency check: skipping job %s, meta unreadable and older than %s: %v", id, m.cfg.JobTTL+MaxJobTimeout, err)
+		return true
+	}
+	return false
 }
 
 // normalizeRequest resolves every value that feeds the gate key, agy args,
@@ -747,6 +802,8 @@ func (m *Manager) StartJob(req StartRequest) (Job, error) {
 	}
 
 	cmd := exec.Command(m.cfg.SupervisorExe, "run-job", dir)
+	// The supervisor keeps the full environment; it removes agy-mcp's own
+	// variables when it starts agy (config.AgyEnv).
 	cmd.Env = os.Environ()
 	// Detach stdio: supervisor must not inherit the manager's stdout (the
 	// JSON-RPC stream in stdio mode).
@@ -947,7 +1004,7 @@ func (m *Manager) gcEvaluate(l loadedJob, cutoff time.Time) bool {
 			// orphans accumulate without bound. Reap it once it is older than the
 			// TTL, judged by the dir mtime since there is no StartedAt; a fresh one
 			// may be a job still mid-Create, so it is kept.
-			if m.orphanExpired(l.id, cutoff) {
+			if m.dirOlderThan(l.id, cutoff) {
 				if rerr := m.store.Remove(l.id); rerr != nil {
 					log.Printf("GC: remove orphan job dir %s: %v", l.id, rerr)
 					return false
@@ -957,12 +1014,29 @@ func (m *Manager) gcEvaluate(l loadedJob, cutoff time.Time) bool {
 			log.Printf("GC: orphan job dir %s (no meta.json) kept until older than the TTL", l.id)
 			return false
 		}
+		if errors.Is(l.metaErr, jobstore.ErrInvalidID) {
+			// The store refuses to address a dir whose name is not a valid job id
+			// (Dir and Remove both return ErrInvalidID), so it cannot be removed
+			// here and is left in place.
+			log.Printf("GC: %q is not a job directory name; left in place", l.id)
+			return false
+		}
 		// meta.json exists but could not be read or parsed: a transient error
 		// (e.g. EMFILE/EIO) or a corrupt write. This is NOT an orphan and must not
-		// be reaped by dir mtime: a valid long-running job's dir mtime is old
-		// (writing to out/err does not bump the directory mtime), so reaping here
-		// could delete a live job. Log and keep; a later sweep retries the Load.
-		log.Printf("GC: job %s meta unreadable (not reaping, may be transient): %v", l.id, l.metaErr)
+		// be reaped on the TTL alone: the dir mtime is not a liveness signal for a
+		// running job (writing to out/err does not bump it). It is never earlier
+		// than the dir's creation, though, and no supervisor outlives MaxJobTimeout
+		// plus its graces, so past JobTTL plus MaxJobTimeout nothing can still be
+		// writing the dir. Before that, keep it; a later sweep retries the Load.
+		if m.dirOlderThan(l.id, unreadableCutoff(cutoff)) {
+			if rerr := m.store.Remove(l.id); rerr != nil {
+				log.Printf("GC: remove job dir %s whose meta could not be read: %v", l.id, rerr)
+				return false
+			}
+			log.Printf("GC: removed job dir %s whose meta could not be read: %v", l.id, l.metaErr)
+			return true
+		}
+		log.Printf("GC: job %s meta unreadable (kept until older than %s, may be transient): %v", l.id, m.cfg.JobTTL+MaxJobTimeout, l.metaErr)
 		return false
 	}
 	if !l.meta.StartedAt.Before(cutoff) {
@@ -994,11 +1068,12 @@ func (m *Manager) gcEvaluate(l loadedJob, cutoff time.Time) bool {
 	return true
 }
 
-// orphanExpired reports whether the job dir for id, whose meta.json is missing,
-// is older than the GC cutoff. It judges age by the directory's mtime because
-// there is no StartedAt to read. A Dir or stat failure returns false, so a
-// transient error never removes a dir that might still be in use.
-func (m *Manager) orphanExpired(id string, cutoff time.Time) bool {
+// dirOlderThan reports whether the job dir for id was last modified before
+// cutoff. It judges age by the directory's mtime, which is never earlier than the
+// dir's creation, because a dir whose meta.json is missing or unreadable has no
+// StartedAt to read. A Dir or stat failure returns false, so a transient error
+// never removes a dir that might still be in use.
+func (m *Manager) dirOlderThan(id string, cutoff time.Time) bool {
 	dir, err := m.store.Dir(id)
 	if err != nil {
 		return false
@@ -1106,7 +1181,7 @@ func (m *Manager) restoreEvaluate(l loadedJob) {
 		// its liveness checked, so its slot cannot be restored. Log it rather than
 		// skipping silently: if such a job's supervisor is somehow still alive its
 		// gate is not held, the one gap in this method's fail-closed contract.
-		// GarbageCollect reaps the dir once it is older than the TTL.
+		// GarbageCollect decides when to reap the dir (see gcEvaluate).
 		log.Printf("restore gate: skipping job %s with unreadable meta: %v", l.id, l.metaErr)
 		return
 	}

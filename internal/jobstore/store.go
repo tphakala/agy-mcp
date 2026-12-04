@@ -58,6 +58,9 @@ const (
 // than spelling the literals, so renaming a file is a single edit that the
 // compiler propagates instead of a silent skew caught only at integration time.
 const (
+	// JobsDir is the state-root subdirectory that holds the job directories.
+	JobsDir = "jobs"
+
 	MetaFile     = "meta.json"     // job metadata (atomic rewrite)
 	OutFile      = "out"           // response text, appended as agy streams it
 	ErrFile      = "err"           // captured agy stderr
@@ -414,7 +417,7 @@ type Store struct {
 }
 
 // New returns a Store rooted at dir/jobs.
-func New(dir string) *Store { return &Store{root: filepath.Join(dir, "jobs")} }
+func New(dir string) *Store { return &Store{root: filepath.Join(dir, JobsDir)} }
 
 func (s *Store) jobDir(id string) string { return filepath.Join(s.root, id) }
 

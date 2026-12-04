@@ -176,3 +176,21 @@ func TestDoctorStateDirStatError(t *testing.T) {
 		t.Errorf("detail should come from the stat-error arm, got: %s", got.Detail)
 	}
 }
+
+// TestDoctorStateDirRefusesGroupWritable: a state dir that group members can
+// write fails the check even though the writability probe would succeed, so
+// doctor reports what serve and wait-job would refuse to start on.
+func TestDoctorStateDirRefusesGroupWritable(t *testing.T) {
+	stateDir := t.TempDir()
+	if err := os.Chmod(stateDir, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: stateDir})
+	got := m.checkStateDir()
+	if got.Status != CheckFail {
+		t.Fatalf("state dir check = %v (%s), want FAIL for a group-writable state dir", got.Status, got.Detail)
+	}
+	if !strings.Contains(got.Detail, "chmod 700") || !strings.Contains(got.Detail, stateDir) {
+		t.Errorf("detail should name the directory and the fix, got: %s", got.Detail)
+	}
+}

@@ -157,3 +157,39 @@ func TestSupervisorRecordsSkippedLinesInErrFile(t *testing.T) {
 		t.Fatalf("result response = %q, want ok", r.Response)
 	}
 }
+
+// TestSupervisorFiltersOwnEnvFromAgy: agy starts without agy-mcp's own AGY_MCP_*
+// settings but with the rest of the supervisor's environment, which its sign-in
+// depends on.
+func TestSupervisorFiltersOwnEnvFromAgy(t *testing.T) {
+	t.Setenv("AGY_MCP_ENV_TEST", "secret")
+	t.Setenv("AGYMCP_ENV_KEEP", "kept")
+	dir := t.TempDir()
+	envLog := filepath.Join(t.TempDir(), "env")
+	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stdout: "OK", EnvLog: envLog})
+	writeMeta(t, dir, jobstore.Meta{
+		ID: "j", AgyPath: agy, Args: []string{"-p", "x"},
+		StartedAt: time.Now(), Timeout: time.Minute,
+	})
+
+	if err := Run(dir); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	b, err := os.ReadFile(envLog)
+	if err != nil {
+		t.Fatalf("read env log: %v", err)
+	}
+	kept := false
+	for line := range strings.Lines(string(b)) {
+		line = strings.TrimSuffix(line, "\n")
+		if strings.HasPrefix(line, "AGY_MCP_") {
+			t.Errorf("agy inherited %q", line)
+		}
+		if line == "AGYMCP_ENV_KEEP=kept" {
+			kept = true
+		}
+	}
+	if !kept {
+		t.Errorf("agy lost the unrelated variable AGYMCP_ENV_KEEP; env was:\n%s", b)
+	}
+}

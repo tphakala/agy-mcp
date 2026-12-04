@@ -215,8 +215,8 @@ func TestParseWaitCeiling(t *testing.T) {
 }
 
 func TestToStartRequestAcceptsTimeoutAtLimit(t *testing.T) {
-	req, err := runInput{Prompt: "x", Timeout: maxJobTimeout.String()}.toStartRequest()
-	if err != nil || req.Timeout != maxJobTimeout {
+	req, err := runInput{Prompt: "x", Timeout: manager.MaxJobTimeout.String()}.toStartRequest()
+	if err != nil || req.Timeout != manager.MaxJobTimeout {
 		t.Fatalf("timeout at the limit should be accepted: req=%+v err=%v", req, err)
 	}
 }
