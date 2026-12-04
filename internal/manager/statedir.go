@@ -9,13 +9,15 @@ import (
 )
 
 // Job directories hold prompts and agy's output, and the supervisor executes the
-// agy path recorded in each job's meta.json. A directory another user can write
-// to or replace is therefore refused on POSIX systems: the state root, its jobs/
-// and locks/ subdirectories, and a job directory must be owned by the current
-// user and not writable by group or others. jobs/ and locks/ must also be real
-// directories rather than symbolic links. The state root itself may be a link
-// (its target is checked). Windows access control is not expressed in mode bits,
-// so nothing is checked there.
+// agy path recorded in each job's meta.json. On POSIX systems the state root,
+// its jobs/ and locks/ subdirectories, and a job directory must therefore be
+// owned by the current user and not writable by group or others. jobs/ and
+// locks/ must also be real directories rather than symbolic links. The state
+// root itself may be a link (its target is checked). The directories above the
+// state root are not checked: a custom AGY_MCP_STATE_DIR must sit under
+// directories other users cannot write, as the default location under the
+// user's home directory normally does. Windows access control is not expressed
+// in mode bits, so nothing is checked there.
 
 // VerifyStateDir checks the state root, jobs/ and locks/ under it. A directory
 // that does not exist yet passes, so a fresh install and a read-only observer are
