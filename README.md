@@ -110,6 +110,16 @@ go install github.com/tphakala/agy-mcp/v2@latest
 
 The module path carries a `/v2` suffix from v2.0.0 on, as Go requires for a major version. `go install github.com/tphakala/agy-mcp@latest` still resolves, but to the last v1 release.
 
+### Verify a release download
+
+Release archives published after v2.13.0 carry a GitHub build provenance attestation that ties each archive to the release workflow run that built it. Verify a downloaded archive (a `.tar.gz`, or a `.zip` for Windows) with the GitHub CLI, replacing `<archive>` with its file name:
+
+```
+gh attestation verify <archive> --repo tphakala/agy-mcp --signer-workflow tphakala/agy-mcp/.github/workflows/release.yml
+```
+
+Each release also lists the SHA-256 of every archive in `checksums.txt`.
+
 ## Use with Claude Code (stdio)
 
 ```bash

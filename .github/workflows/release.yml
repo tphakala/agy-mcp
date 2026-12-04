@@ -7,6 +7,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  # id-token and attestations let actions/attest-build-provenance sign the release
+  # archives with the workflow's OIDC identity and store the attestations.
+  id-token: write
+  attestations: write
 jobs:
   goreleaser:
     name: GoReleaser
@@ -22,7 +26,7 @@ jobs:
       - name: Test before release
         run: go test ./... -race
       # SHA-pinned: this job holds contents: write, so a moving tag on a third-party
-      # action is a supply-chain risk. Dependabot updates the SHA pin. (# v7.2.2)
+      # action is a supply-chain risk. Dependabot updates the SHA pin.
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: '~> v2'
@@ -32,3 +36,8 @@ jobs:
           # Scoped write deploy key for tphakala/homebrew-tap; GoReleaser's brews
           # step pushes the regenerated formula over SSH with it (no PAT needed).
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      # One build provenance attestation per archive named in GoReleaser's
+      # checksums file; verify a download with `gh attestation verify`.
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: ./dist/checksums.txt
