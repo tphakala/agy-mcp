@@ -34,6 +34,12 @@ func ServeStdio(ctx context.Context, mgr *manager.Manager) error {
 // cross-origin protection: a request without a matching Authorization: Bearer
 // <token> header is rejected with 401. An empty token leaves HTTP mode
 // unauthenticated (the default).
+//
+// Behind both, the go-sdk Streamable handler (v1.9.0, ServeHTTP in mcp/streamable.go:362-371)
+// rejects with 403 a request that arrived on a loopback address but
+// whose Host header is neither localhost nor a loopback IP (protection against
+// DNS rebinding). It is on because the handler is built with nil options, and
+// TestHTTPRejectsNonLoopbackHost pins it.
 func HTTPHandler(mgr *manager.Manager, token string) http.Handler {
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return NewServer(mgr)

@@ -61,11 +61,12 @@ func TestServeIntrospectsWithoutAgy(t *testing.T) {
 	}
 }
 
-// TestServeWarnsWhenAgyMissing: tolerating a missing agy must not be silent.
-// Starting cleanly and then failing every run with no hint at startup is worse
-// for an operator than the old hard refusal was, so the server says so once, on
-// stderr (stdout is the JSON-RPC stream and must stay clean).
-func TestServeWarnsWhenAgyMissing(t *testing.T) {
+// serveStartupStderr starts the real binary with the given args under a hermetic
+// environment (no agy reachable, private state dir and home), completes the MCP
+// initialize handshake over stdio, and returns what the server wrote to stderr
+// during startup. env entries are appended last and so override the base values.
+func serveStartupStderr(t *testing.T, args []string, env ...string) string {
+	t.Helper()
 	bin, err := buildBinary()
 	if err != nil {
 		t.Fatal(err)
@@ -78,32 +79,72 @@ func TestServeWarnsWhenAgyMissing(t *testing.T) {
 	}
 	defer func() { _ = stderr.Close() }()
 
-	cmd := exec.Command(bin)
+	cmd := exec.Command(bin, args...)
 	cmd.Stderr = stderr
 	home := t.TempDir()
 	cmd.Env = append(os.Environ(),
 		"PATH="+t.TempDir(),
 		"AGY_MCP_AGY_PATH=",
+		"AGY_MCP_HTTP_TOKEN=",
 		"AGY_MCP_STATE_DIR="+t.TempDir(),
 		"HOME="+home,
 		"USERPROFILE="+home,
 	)
+	cmd.Env = append(cmd.Env, env...)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "introspect", Version: "0"}, nil)
 	cs, err := client.Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	// Close before reading: the warning is emitted during startup, so a completed
-	// initialize means it has already been written, and closing flushes the pipe.
+	// Close before reading: startup output is written before initialize is
+	// answered, so a completed initialize means it has already been written, and
+	// closing flushes the pipe.
 	_ = cs.Close()
 
 	logged, err := os.ReadFile(stderrPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(logged), "agy not found on PATH") {
+	return string(logged)
+}
+
+// TestServeWarnsWhenAgyMissing: tolerating a missing agy must not be silent.
+// Starting cleanly and then failing every run with no hint at startup is worse
+// for an operator than the old hard refusal was, so the server says so once, on
+// stderr (stdout is the JSON-RPC stream and must stay clean).
+func TestServeWarnsWhenAgyMissing(t *testing.T) {
+	logged := serveStartupStderr(t, nil)
+	if !strings.Contains(logged, "agy not found on PATH") {
 		t.Errorf("startup must warn that agy is missing; stderr was:\n%s", logged)
+	}
+}
+
+// TestServeWarnsWhenTokenFromFlag: a bearer token given with -http-token sits in
+// the process arguments, so the server warns once at startup and never echoes the
+// value. A token from AGY_MCP_HTTP_TOKEN, or an explicitly empty flag (the
+// documented way to force auth off), exposes nothing and must not warn.
+func TestServeWarnsWhenTokenFromFlag(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		env      []string
+		wantWarn bool
+	}{
+		{"flag value warns", []string{"-http-token", "s3cret"}, nil, true},
+		{"env token does not warn", nil, []string{"AGY_MCP_HTTP_TOKEN=s3cret"}, false},
+		{"empty flag does not warn", []string{"-http-token", ""}, nil, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logged := serveStartupStderr(t, tc.args, tc.env...)
+			if got := strings.Contains(logged, httpTokenFlagWarning); got != tc.wantWarn {
+				t.Errorf("warning present = %v, want %v; stderr was:\n%s", got, tc.wantWarn, logged)
+			}
+			if strings.Contains(logged, "s3cret") {
+				t.Errorf("stderr must not contain the token value; stderr was:\n%s", logged)
+			}
+		})
 	}
 }
 

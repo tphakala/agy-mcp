@@ -1,6 +1,8 @@
 package mcptools
 
 import (
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -49,6 +51,47 @@ func TestHTTPRejectsCrossOriginPost(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403 for cross-origin POST, got %d", resp.StatusCode)
+	}
+}
+
+// TestHTTPRejectsNonLoopbackHost pins the go-sdk Streamable handler's default
+// Host check: HTTPHandler builds it with nil options, so a request that reached
+// a loopback listener with a Host header that is not localhost or a loopback IP
+// is rejected with 403. The localhost row is the control: the requests are
+// otherwise identical, so the 403 comes from the Host value alone. The token is
+// empty because a configured token would answer 401 before the SDK handler runs.
+func TestHTTPRejectsNonLoopbackHost(t *testing.T) {
+	ts := httptest.NewServer(HTTPHandler(testManager(t), ""))
+	defer ts.Close()
+	_, port, err := net.SplitHostPort(ts.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("split test server address: %v", err)
+	}
+
+	const initBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`
+	tests := []struct {
+		name string
+		host string
+		want int
+	}{
+		{"non-loopback Host", "evil.example:" + port, http.StatusForbidden},
+		{"localhost Host", "localhost:" + port, http.StatusOK},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := postJSON(t, ts.URL, initBody)
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Host = tc.host
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("do request: %v", err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != tc.want {
+				body, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
+				t.Fatalf("Host %q: status %d, want %d; body: %s", tc.host, resp.StatusCode, tc.want, body)
+			}
+		})
 	}
 }
 
