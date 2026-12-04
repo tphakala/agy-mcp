@@ -198,10 +198,12 @@ func (m *Manager) markAgyVerified(agy string) {
 }
 
 // probeCmd builds the command for one of the manager's short-lived agy probes.
-// It exists so the console-window suppression both probes need is applied in one
-// place a test can inspect, rather than being remembered separately at each site.
+// Every probe is built here so the console-window suppression and the
+// environment filter apply in one place a test can inspect, rather than being
+// remembered separately at each site.
 func probeCmd(ctx context.Context, agy string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, agy, args...)
+	cmd.Env = config.AgyEnv(os.Environ())
 	proc.ConfigureNoWindow(cmd)
 	return cmd
 }
@@ -747,6 +749,8 @@ func (m *Manager) StartJob(req StartRequest) (Job, error) {
 	}
 
 	cmd := exec.Command(m.cfg.SupervisorExe, "run-job", dir)
+	// The supervisor keeps the full environment; it removes agy-mcp's own
+	// variables when it starts agy (config.AgyEnv).
 	cmd.Env = os.Environ()
 	// Detach stdio: supervisor must not inherit the manager's stdout (the
 	// JSON-RPC stream in stdio mode).

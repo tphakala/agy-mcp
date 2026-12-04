@@ -24,7 +24,7 @@ Module path: `github.com/tphakala/agy-mcp/v2`. Go version: see `go.mod`.
 | `internal/streamjson` | Decoder for agy's stream-json events. |
 | `internal/proc` | Process-group and session primitives, per platform (`proc_posix.go`, `proc_windows.go`, and `proc_other.go` for unsupported platforms). |
 | `internal/agyver` | agy version parsing and the minimum supported version (`agyver.Required`). |
-| `internal/config` | Runtime configuration from the environment and defaults. |
+| `internal/config` | Runtime configuration from the environment and defaults, and the filtered environment agy is started with (`AgyEnv`). |
 | `internal/hookinput` | Reads the job id from a client hook payload for `hook-wait`. |
 | `internal/testutil` | Test doubles: fake agy and fake supervisor scripts. |
 | `rules/` | ruleguard matchers used by golangci-lint (build tag `ruleguard`). |
