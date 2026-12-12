@@ -690,7 +690,7 @@ func markFinishedPrintTimeout(dir string, st Status, res streamjson.Result) Stat
 		return st
 	}
 	// A structured quota status keeps the quota_exhausted reason applyAgyError set
-	// (README, failure_reason). Only the structured status counts: payload text is
+	// (doc/results.md, failure_reason). Only the structured status counts: payload text is
 	// not consulted, so a terminated command that names quota is still relabelled
 	// (issue #237).
 	if info, ok := readAgyError(dir); ok && info.quotaWall() {

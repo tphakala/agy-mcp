@@ -48,8 +48,8 @@ func failureReasons(t *testing.T) []string {
 }
 
 // TestFailureReasonSetDocumented keeps the closed failure_reason set from
-// drifting between status.go, the FailureReason schema text and the README: every
-// Reason* constant must be named in both documents.
+// drifting between status.go, the FailureReason schema text and doc/results.md:
+// every Reason* constant must be named in both documents.
 func TestFailureReasonSetDocumented(t *testing.T) {
 	reasons := failureReasons(t)
 	if len(reasons) == 0 {
@@ -60,29 +60,27 @@ func TestFailureReasonSetDocumented(t *testing.T) {
 		t.Fatal("statusOutput has no FailureReason field")
 	}
 	schema := field.Tag.Get("jsonschema")
-	readme, err := os.ReadFile("../../README.md")
+	doc, err := os.ReadFile("../../doc/results.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var paragraph string
-	for line := range strings.Lines(string(readme)) {
-		if strings.HasPrefix(line, "`failure_reason` classifies") {
-			paragraph = line
-			break
-		}
+	// The recovery notes table also heads rows with a reason, so look only inside
+	// this section. The heading is matched without its line ending, which is CRLF
+	// in some Windows checkouts.
+	_, section, ok := strings.Cut(string(doc), "\n## Failure reasons")
+	if !ok {
+		t.Fatal("doc/results.md has no \"## Failure reasons\" section")
 	}
-	if paragraph == "" {
-		t.Fatal("README has no paragraph starting \"`failure_reason` classifies\"")
-	}
+	section, _, _ = strings.Cut(section, "\n## ")
 	for _, r := range reasons {
 		// Bare words like timeout and unknown also occur in ordinary prose, so
 		// require the form each document uses to list a value: "name (" in the
-		// schema text and a backticked name in the README.
+		// schema text and a table row headed by the backticked name in the doc.
 		if !strings.Contains(schema, r+" (") {
 			t.Errorf("failure_reason %q is missing from the FailureReason schema text", r)
 		}
-		if !strings.Contains(paragraph, "`"+r+"`") {
-			t.Errorf("failure_reason %q is missing from the README failure_reason paragraph", r)
+		if !strings.Contains(section, "\n| `"+r+"` | ") {
+			t.Errorf("failure_reason %q has no row in the doc/results.md failure reasons table", r)
 		}
 	}
 }

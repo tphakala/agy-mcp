@@ -1,7 +1,8 @@
 # AGENTS.md
 
-Guidance for coding agents working in this repository. The README is the user-facing contract; this
-file covers how the code is organised and the conventions a change is expected to follow.
+Guidance for coding agents working in this repository. The README is a short landing page and `doc/`
+is the user-facing contract; this file covers how the code is organised and the conventions a change
+is expected to follow.
 
 ## What this is
 
@@ -27,6 +28,7 @@ Module path: `github.com/tphakala/agy-mcp/v2`. Go version: see `go.mod`.
 | `internal/config` | Runtime configuration from the environment and defaults, and the filtered environment agy is started with (`AgyEnv`). |
 | `internal/hookinput` | Reads the job id from a client hook payload for `hook-wait`. |
 | `internal/testutil` | Test doubles: fake agy and fake supervisor scripts. |
+| `doc/` | User documentation, indexed by the README's Documentation list. |
 | `rules/` | ruleguard matchers used by golangci-lint (build tag `ruleguard`). |
 
 ## Build, test, lint
@@ -59,15 +61,17 @@ Any new directory under the state root must be created owner-only.
 
 - `failure_reason` is a closed set (the `Reason*` constants in `internal/manager/status.go`). Adding,
   removing or redefining a value is a contract change: update the constant comment, the `FailureReason`
-  schema text in `internal/mcptools/tools.go`, and the README together.
-- Tool and field descriptions (see `internal/mcptools` above), the README, and the doc comments in
+  schema text in `internal/mcptools/tools.go`, and the table in `doc/results.md` together.
+- Tool and field descriptions (see `internal/mcptools` above), `doc/`, and the doc comments in
   `internal/manager` describe the same behaviour. When one changes, grep for the claim and update every
   copy.
 - The minimum agy version lives in `agyver.Required`. Raising it is deliberate: grep for the old
-  version string and update every copy (the README states it in several places, and tests pin it).
+  version string and update every copy (the README and `doc/` state it, and tests pin it).
 
 ## Conventions
 
+- **Keep the README short.** It says what the project is for, how to install it and where to read more.
+  New behaviour, parameters and measurements are documented in `doc/`.
 - **Claims about agy's behaviour need evidence.** A comment or doc sentence describing what agy does
   (its stderr wording, exit codes, stream shape) states how it is known: `MEASURED against agy X.Y.Z`,
   or a citation of agy's changelog. If it was not measured, do not write it as fact.

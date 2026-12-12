@@ -150,7 +150,7 @@ import (
 //     1.5.7 made it the default (below).
 //   - 1.4.7 fixed skills, rules, custom agents, plugins, plugin MCP servers
 //     and hooks not loading under Application Default Credentials sign-in
-//     (AGY_ADC_AUTH); the README's auth note carries the caveat (issue #222),
+//     (AGY_ADC_AUTH); doc/setup.md (Sign-in) carries the caveat (issue #222),
 //     and `agy-mcp doctor` warns when AGY_ADC_AUTH is set on an older agy
 //     (issue #224).
 //   - 1.4.8 passes a failed tool call back to the agent as an error instead of

@@ -310,8 +310,8 @@ const quotaTransientAdvice = "This is transient, not a hard failure: wait for th
 
 // signInAdvice is the recovery advice for a failure where agy reported it is not
 // signed in (issues #214, #228); the caller appends how to continue. Whether an
-// interactive sign-in clears an AGY_ADC_AUTH failure was not measured (see the
-// README), so ADC is offered as the alternative rather than claiming either fixes it.
+// interactive sign-in clears an AGY_ADC_AUTH failure was not measured (see
+// doc/setup.md), so ADC is offered as the alternative rather than claiming either fixes it.
 const signInAdvice = "agy reported that it is not signed in on the host running agy-mcp, or that its sign-in expired, " +
 	"so retrying fails the same way until a person signs it in: run agy with no arguments on that host, " +
 	"as the user agy-mcp runs as, and complete the sign-in. " +
