@@ -228,7 +228,7 @@ func TestDoctorReachableFailsWhenListingUnavailable(t *testing.T) {
 
 // TestCheckADCEnv drives the ADC environment check through an injected getenv so
 // the verdicts do not depend on the ambient shell. Each WARN row also pins the
-// variables the detail must name and that it points the reader at the README.
+// variables the detail must name and that it links the sign-in documentation.
 func TestCheckADCEnv(t *testing.T) {
 	v := func(minor, patch int) agyver.Version { return agyver.Version{Major: 1, Minor: minor, Patch: patch} }
 	tests := []struct {
@@ -260,7 +260,7 @@ func TestCheckADCEnv(t *testing.T) {
 			if tc.want != CheckWarn {
 				return
 			}
-			for _, s := range append(tc.mention, "README") {
+			for _, s := range append(tc.mention, "doc/setup.md#sign-in") {
 				if !strings.Contains(got.Detail, s) {
 					t.Errorf("warning detail should mention %q, got: %s", s, got.Detail)
 				}

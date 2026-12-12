@@ -173,6 +173,10 @@ func adcAuthOn(v string) bool {
 	return v == "1" || v == "true"
 }
 
+// signInDocURL is the sign-in documentation the ADC warnings refer to. It is a
+// web address because an installed binary has no doc directory next to it.
+const signInDocURL = "https://github.com/tphakala/agy-mcp/blob/main/doc/setup.md#sign-in"
+
 // checkADCEnv flags two environment mistakes around ADC sign-in. It never
 // FAILs, because the environment doctor sees may not be the server's, so it
 // cannot change the exit code, and its detail names variables and versions,
@@ -186,7 +190,7 @@ func checkADCEnv(getenv func(string) string, v agyver.Version, versionKnown bool
 		// agy does not read USE_ADC (MEASURED against agy 1.4.8); a value here is a
 		// leftover from README advice before issue #223.
 		return CheckResult{checkADCEnvName, CheckWarn, envUseADC + " is set in this environment, but agy does not read it (MEASURED against agy 1.4.8); " +
-			"ADC sign-in is selected with " + envADCAuth + "=1, which is not set to 1 or true here (see the auth note in the README)"}
+			"ADC sign-in is selected with " + envADCAuth + "=1, which is not set to 1 or true here (see " + signInDocURL + ")"}
 	case !on:
 		return CheckResult{checkADCEnvName, CheckPass, envADCAuth + " is not set to 1 or true in this environment (agy's normal sign-in)"}
 	case !versionKnown:
@@ -194,7 +198,7 @@ func checkADCEnv(getenv func(string) string, v agyver.Version, versionKnown bool
 			adcLoadFixVersion.String() + " ADC fix was not checked"}
 	case !v.AtLeast(adcLoadFixVersion):
 		return CheckResult{checkADCEnvName, CheckWarn, fmt.Sprintf("%s is set in this environment and agy is %s; agy %s fixed skills, rules, custom agents, plugins and hooks not loading under ADC sign-in, "+
-			"so project rules and the agent parameter may not take effect; upgrade agy (see the auth note in the README)", envADCAuth, v, adcLoadFixVersion)}
+			"so project rules and the agent parameter may not take effect; upgrade agy (see %s)", envADCAuth, v, adcLoadFixVersion, signInDocURL)}
 	default:
 		return CheckResult{checkADCEnvName, CheckPass, fmt.Sprintf("%s is set in this environment; agy %s includes the %s ADC fix", envADCAuth, v, adcLoadFixVersion)}
 	}
