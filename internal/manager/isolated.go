@@ -108,12 +108,9 @@ const gitWorkTreeRemedy = ", where agy would load that repository's rule files a
 // isolated runs check share it, so the two agree on what refuses an isolated
 // run.
 func gitWorkTreeAbove(dir string) (root string, found bool, err error) {
-	if !filepath.IsAbs(dir) {
-		// Only for a relative dir: Abs also cleans, and cleaning "link/.." before
-		// EvalSymlinks would resolve a different directory.
-		if dir, err = filepath.Abs(dir); err != nil {
-			return "", false, err
-		}
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return "", false, err
 	}
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
