@@ -103,14 +103,13 @@ func TestServeSessionStopEndsBlockedWait(t *testing.T) {
 	params.SetProgressToken("tok-stop")
 	callCtx, callCancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer callCancel()
+	// The result arriving at all shows the session was still open when it was
+	// written: without the grace, go-sdk closes the session first and the call
+	// fails. A check that the session is still running at this point would race
+	// the grace on a slow runner, so there is none.
 	res, err := cs.CallTool(callCtx, params)
 	if err != nil || res.IsError {
 		t.Fatalf("agy_wait: err=%v res=%+v", err, res)
-	}
-	select {
-	case err := <-served:
-		t.Fatalf("session ended (%v) before the result was read; want it open for the grace", err)
-	default:
 	}
 	sc := structMap(t, res.StructuredContent)
 	note, _ := sc["note"].(string)

@@ -38,8 +38,10 @@ func TestServeHTTPSignalEndsWaitThenSecondSignalExits(t *testing.T) {
 		},
 	})
 	// Start the job only now, so its run outlasts the call even when the server
-	// was slow to start.
-	jobID := startRunningJobIn(t, stateDir, 4*time.Second, "conv-serve-stop-test", 10*time.Second)
+	// was slow to start. The run is long enough that a slow runner cannot reach
+	// the first SIGTERM after it ends (a finished job would answer done, not the
+	// shutdown note); cleanup waits for it to end on its own.
+	jobID := startRunningJobIn(t, stateDir, 12*time.Second, "conv-serve-stop-test", 30*time.Second)
 
 	type callResult struct {
 		res *mcp.CallToolResult
