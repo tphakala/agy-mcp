@@ -676,6 +676,15 @@ func (m *Manager) StartJob(req StartRequest) (Job, error) {
 
 	args := buildAgyArgs(req)
 
+	// Check the state layout before the idempotency claim and admission take lock
+	// files in locks/ and Create writes the prompt into jobs/. A layout whose mode
+	// or owner changed after startup then fails here with an error naming the path
+	// and the fix, and no job is left behind; run-job's own refusal can only leave
+	// a job that reads as interrupted (issue #262, see main.go).
+	if err := VerifyStateDir(m.cfg.StateDir); err != nil {
+		return Job{}, fmt.Errorf("state dir: %w", err)
+	}
+
 	// The idempotency claim is a short creation lock, independent of the
 	// conversation gate below. Holding both dimensions separately is what makes
 	// same-key/different-conversation and different-key/same-conversation races

@@ -125,6 +125,32 @@ func TestStartJobIsolatedRefusedUnderGitWorkTree(t *testing.T) {
 	}
 }
 
+// TestGitWorkTreeAboveRelativeDir: a relative dir is walked from its absolute
+// form, so a repository above the working directory is found. A lexical walk of
+// "." stops at "." and would never reach repo.
+func TestGitWorkTreeAboveRelativeDir(t *testing.T) {
+	repo := t.TempDir()
+	mkdirAll(t, filepath.Join(repo, ".git"))
+	mkdirAll(t, filepath.Join(repo, "a"))
+	t.Chdir(filepath.Join(repo, "a"))
+
+	root, found, err := gitWorkTreeAbove(".")
+	if err != nil || !found {
+		t.Fatalf("gitWorkTreeAbove(.) = %q, %v, %v; want the repository above the working directory", root, found, err)
+	}
+	gotRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRoot, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRoot != wantRoot {
+		t.Errorf("root = %s, want %s", gotRoot, wantRoot)
+	}
+}
+
 func mkdirAll(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o700); err != nil {

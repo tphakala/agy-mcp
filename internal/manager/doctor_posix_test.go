@@ -150,6 +150,9 @@ func TestDoctorStateDirFreshInstallParentUnwritable(t *testing.T) {
 	if !strings.Contains(got.Detail, "not writable") {
 		t.Errorf("detail should name the unwritable parent, got: %s", got.Detail)
 	}
+	if !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should name %s as the way to use another location, got: %s", config.EnvStateDir, got.Detail)
+	}
 }
 
 // TestDoctorStateDirStatError: a state dir path whose parent is a regular file lands
@@ -175,6 +178,9 @@ func TestDoctorStateDirStatError(t *testing.T) {
 	if !strings.Contains(got.Detail, "cannot stat") {
 		t.Errorf("detail should come from the stat-error arm, got: %s", got.Detail)
 	}
+	if !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should name %s as the way to use another location, got: %s", config.EnvStateDir, got.Detail)
+	}
 }
 
 // TestDoctorStateDirRefusesGroupWritable: a state dir that group members can
@@ -192,5 +198,49 @@ func TestDoctorStateDirRefusesGroupWritable(t *testing.T) {
 	}
 	if !strings.Contains(got.Detail, "chmod 700") || !strings.Contains(got.Detail, stateDir) {
 		t.Errorf("detail should name the directory and the fix, got: %s", got.Detail)
+	}
+}
+
+// TestDoctorStateDirExistsNotWritable: an existing private state dir that this
+// user cannot write passes VerifyStateDir (mode 0500 has no group or other write
+// bit) and FAILs on the writability probe, naming AGY_MCP_STATE_DIR as the way
+// out. Skipped as root, which bypasses the mode bits.
+func TestDoctorStateDirExistsNotWritable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory write permissions, so the probe would succeed")
+	}
+	stateDir := testutil.StateDir(t)
+	mustChmod(t, stateDir, 0o500)
+	// Registered after TempDir's own cleanup, so it runs first and lets the
+	// directory be removed.
+	t.Cleanup(func() { _ = os.Chmod(stateDir, 0o700) })
+	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: stateDir})
+	got := m.checkStateDir()
+	if got.Status != CheckFail {
+		t.Fatalf("state dir check = %v (%s), want FAIL for a state dir this user cannot write", got.Status, got.Detail)
+	}
+	if !strings.Contains(got.Detail, "exists but is not writable") || !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should report the unwritable dir and name %s, got: %s", config.EnvStateDir, got.Detail)
+	}
+}
+
+// TestDoctorIsolatedRunsWarnsWhenUnreadable: an ancestor of the state dir this
+// user cannot search makes the git work tree walk fail, and doctor reports that
+// it cannot check rather than passing a state dir it could not inspect. Skipped
+// as root, which bypasses the mode bits.
+func TestDoctorIsolatedRunsWarnsWhenUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory search permissions, so the walk would succeed")
+	}
+	locked := filepath.Join(t.TempDir(), "locked")
+	mkdirAll(t, locked)
+	mustChmod(t, locked, 0o000)
+	// Registered after TempDir's own cleanup, so it runs first and lets the
+	// directory be removed.
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	state := filepath.Join(locked, "state")
+	got := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: state}).checkIsolatedRuns()
+	if got.Status != CheckWarn || !strings.Contains(got.Detail, "cannot check") {
+		t.Fatalf("isolated runs check = %v (%s), want a cannot-check WARN when an ancestor cannot be searched", got.Status, got.Detail)
 	}
 }

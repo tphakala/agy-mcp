@@ -10,6 +10,8 @@ import (
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+	"github.com/tphakala/agy-mcp/v2/internal/proc"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // TestVerifyStateDirAndJobDir drives the owner, mode and symlink rules through
@@ -208,5 +210,32 @@ func TestVerifyStateDirReportsStatFailure(t *testing.T) {
 	err := VerifyStateDir(dir)
 	if err == nil || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), config.EnvStateDir) {
 		t.Fatalf("VerifyStateDir = %v, want an error naming %s and %s", err, dir, config.EnvStateDir)
+	}
+}
+
+// TestStartJobRefusesUnsafeStateDir: a state root that became group-writable
+// after startup makes StartJob fail with an error naming the path and the fix,
+// and nothing is written under it (issue #262). The conversation id and
+// idempotency key are what make the claim and admission steps take lock files in
+// locks/, so the empty-directory assertion also catches the check moving after
+// them or after Create.
+func TestStartJobRefusesUnsafeStateDir(t *testing.T) {
+	if !proc.Supported {
+		t.Skip("StartJob refuses on platforms without job supervision before it reaches the state directory")
+	}
+	stateDir := testutil.StateDir(t)
+	m := newManager(t, managerOpts{stateDir: stateDir, agyPath: "/usr/bin/agy"})
+	mustChmod(t, stateDir, 0o770)
+
+	_, err := m.StartJob(StartRequest{Prompt: "x", ConversationID: "c1", IdempotencyKey: "k1"})
+	if err == nil || !strings.Contains(err.Error(), stateDir) || !strings.Contains(err.Error(), "chmod 700") {
+		t.Fatalf("StartJob = %v, want an error naming %s and the chmod 700 fix", err, stateDir)
+	}
+	entries, rerr := os.ReadDir(stateDir)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if len(entries) != 0 {
+		t.Errorf("state dir holds %v, want nothing written into a layout that fails the check", entries)
 	}
 }

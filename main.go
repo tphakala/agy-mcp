@@ -37,7 +37,10 @@ func main() {
 		}
 		// run-job starts no Manager, so the layout check serve and wait-job get
 		// through their own entry points is made here, before meta.json names an
-		// executable to run.
+		// executable to run. StartJob runs the same layout check before spawning
+		// run-job, so a refusal here means the layout changed in between or an
+		// older server spawned this binary, and the job reads as interrupted
+		// (issue #262).
 		if err := manager.VerifyJobDir(os.Args[2]); err != nil {
 			fmt.Fprintf(os.Stderr, "run-job: %v\n", err)
 			os.Exit(1)

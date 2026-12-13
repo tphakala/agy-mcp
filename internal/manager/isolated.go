@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 )
 
@@ -79,31 +80,52 @@ func prepareRunDir(req StartRequest, dir string) error {
 // empty non-git directory whose parent held an AGENTS.md did not load it (only
 // AGENTS.md was tried there, not hooks). Setting GIT_DIR and GIT_WORK_TREE for a
 // non-git directory did not make agy load the repository's rules or hooks, which
-// is why only .git entries are looked for. Both the lexical path and its
-// symlink-resolved form are walked, since the state directory may reach the work
-// directory through a link.
+// is why only .git entries are looked for.
 func prepareWorkDir(dir string) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return fmt.Errorf("create isolated work directory: %w", err)
 	}
-	resolved, err := filepath.EvalSymlinks(dir)
+	root, found, err := gitWorkTreeAbove(filepath.Dir(dir))
 	if err != nil {
-		return fmt.Errorf("resolve isolated work directory: %w", err)
+		return fmt.Errorf("check isolated work directory for a git work tree: %w", err)
 	}
-	starts := []string{filepath.Dir(dir)}
-	if r := filepath.Dir(resolved); r != starts[0] {
-		starts = append(starts, r)
-	}
-	for _, start := range starts {
-		root, found, err := gitAncestor(start)
-		if err != nil {
-			return fmt.Errorf("check isolated work directory for a git work tree: %w", err)
-		}
-		if found {
-			return fmt.Errorf("isolated runs are refused because the job directory %s is inside the git work tree %s, where agy would load that repository's rule files and hooks; set AGY_MCP_STATE_DIR to a directory outside any git work tree", dir, root)
-		}
+	if found {
+		return fmt.Errorf("isolated runs are refused because the job directory %s is inside the git work tree %s%s", dir, root, gitWorkTreeRemedy)
 	}
 	return nil
+}
+
+// gitWorkTreeRemedy ends both the refusal of an isolated run under a git work
+// tree and doctor's warning about it, so the two cannot drift.
+const gitWorkTreeRemedy = ", where agy would load that repository's rule files and hooks; set " + config.EnvStateDir + " to a directory outside any git work tree"
+
+// gitWorkTreeAbove reports the nearest directory at or above dir that holds a
+// .git entry, walking dir as given and then, when it differs, its
+// symlink-resolved form, since the state directory may reach dir through a
+// link. dir must exist; a relative dir is made absolute first, since a lexical
+// walk of a relative path stops at ".". Errors from either walk are returned,
+// not read as "no repository" (see gitAncestor). prepareWorkDir and doctor's
+// isolated runs check share it, so the two agree on what refuses an isolated
+// run.
+func gitWorkTreeAbove(dir string) (root string, found bool, err error) {
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return "", false, err
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", false, err
+	}
+	starts := []string{dir}
+	if resolved != dir {
+		starts = append(starts, resolved)
+	}
+	for _, start := range starts {
+		if root, found, err = gitAncestor(start); err != nil || found {
+			return root, found, err
+		}
+	}
+	return "", false, nil
 }
 
 // gitAncestor reports the nearest directory at or above dir that holds a .git

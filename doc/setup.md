@@ -68,18 +68,19 @@ None of these variables reach agy. agy-mcp removes every variable whose name sta
 
 ### State directory
 
-On POSIX systems the state directory and its `jobs/` and `locks/` subdirectories must be owned by the user running agy-mcp and not writable by group or others. `jobs/` and `locks/` must not be symbolic links; the state directory itself may be one, and its target is checked. agy-mcp creates all three with mode 0700 when the server starts, so a default install passes.
+On POSIX systems the state directory and its `jobs/` and `locks/` subdirectories must be owned by the user running agy-mcp and not writable by group or others. `jobs/` and `locks/` must not be symbolic links; the state directory itself may be one, and its target is checked. On every platform, a regular file where one of the three directories belongs also fails the check. agy-mcp creates all three with mode 0700 when the server starts, so a default install passes.
 
 The directories above the state directory are not checked, so point a custom `AGY_MCP_STATE_DIR` at a location under directories other users cannot write, as the default under your home directory normally is.
 
 If a directory fails the check:
 
 - the server and `wait-job` exit with an error naming the directory and the fix
+- `agy_run` and `agy_run_sync` refuse to start a job, with an error naming the directory and the fix
 - `run-job` refuses to start agy
 - `hook-wait` stays silent, as it does for any state directory it cannot use
 - `agy-mcp doctor` reports the failure
 
-The fix is `chmod 700 <dir>` for a directory others can write, removing the link for a symbolic link, or a directory you own for one with another owner. `AGY_MCP_STATE_DIR` can point to another directory in every case.
+The fix is `chmod 700 <dir>` for a directory others can write, removing the link for a symbolic link or the file for a regular file, or a directory you own for one with another owner. `AGY_MCP_STATE_DIR` can point to another directory in every case.
 
 ## Sign-in
 
@@ -119,13 +120,14 @@ Its `failure_reason` stays `agy_error`, and the OAuth URL line itself is omitted
 
 - that the agy binary resolves, meets the version floor, and is reachable and authenticated (a model listing)
 - that the state directory is writable and, on POSIX systems, private
+- whether the state directory is inside a git work tree, where [isolated runs](runs.md#isolated-true-keeps-them-out) are refused (a `WARN`, since other runs are unaffected)
 - where each effective setting came from (an environment variable or the default), without printing any secret value
 - whether the environment selects ADC sign-in in a way that does not work as intended: `USE_ADC` set without `AGY_ADC_AUTH` on, or `AGY_ADC_AUTH` on with an agy below 1.4.7 (only `1` and `true` count as on, the two spellings MEASURED against agy 1.4.8)
 - for stale jobs a prior crash left behind
 
 It never starts a job or mutates job state. It reads its own environment, so run it with the server's environment (the same unit file, container or shell).
 
-The exit code is meant for a setup script or CI: `0` when nothing is broken, `1` when a check failed, `2` on a usage error. A `WARN` line (leftover jobs the periodic GC will reap, or an ADC environment caveat) is information, not a failure, and a fresh install with no jobs passes.
+The exit code is meant for a setup script or CI: `0` when nothing is broken, `1` when a check failed, `2` on a usage error. A `WARN` line (leftover jobs the periodic GC will reap, an ADC environment caveat, or a state directory inside a git work tree) is information, not a failure, and a fresh install with no jobs passes.
 
 ## HTTP mode
 
