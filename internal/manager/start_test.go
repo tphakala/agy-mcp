@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // TestBuildAgyArgs pins the agy command line: the fixed flags (ending in
@@ -176,7 +177,7 @@ func TestBuildAgyArgsProjectRules(t *testing.T) {
 // reject the combination outright rather than pick a confusing winner. The
 // check runs before the platform gate, so it is exercised on every OS.
 func TestStartJobRejectsConversationIDWithContinueLatest(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	_, err := m.StartJob(StartRequest{
 		Prompt:         "hi",
@@ -197,7 +198,7 @@ func TestStartJobRejectsConversationIDWithContinueLatest(t *testing.T) {
 // resolves against one, is refused with a message naming both fields. The check
 // runs before the platform gate, so it is exercised on every OS.
 func TestStartJobRejectsIsolatedConflicts(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	for _, tc := range []struct {
 		name  string
 		req   StartRequest

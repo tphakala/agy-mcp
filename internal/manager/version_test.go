@@ -12,13 +12,14 @@ import (
 	"github.com/tphakala/agy-mcp/v2/internal/agyver"
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/proc"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // versionManager builds a manager whose agy path resolves without a real binary
 // and whose version probe returns raw (or err).
 func versionManager(t *testing.T, raw string, err error) (*Manager, *atomic.Int32) {
 	t.Helper()
-	m := New(config.Config{AgyPath: "/usr/bin/agy", StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: "/usr/bin/agy", StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	var calls atomic.Int32
 	m.readAgyVersion = func(context.Context, string) (string, error) {
 		calls.Add(1)
@@ -85,7 +86,7 @@ func TestAgyBinaryCheckedRefusesImmediateSubFloor(t *testing.T) {
 // A refusal is deliberately not cached, so upgrading agy is picked up without
 // restarting the server, matching the deferred PATH lookup's promise.
 func TestAgyBinaryCheckedRetriesAfterRefusal(t *testing.T) {
-	m := New(config.Config{AgyPath: "/usr/bin/agy", StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: "/usr/bin/agy", StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	var version atomic.Value
 	version.Store("1.1.7")
 	var calls atomic.Int32
@@ -129,7 +130,7 @@ func TestAgyBinaryCheckedReportsProbeFailure(t *testing.T) {
 // A missing agy is reported as a lookup failure, not a version failure, and
 // never runs the probe: there is nothing to probe.
 func TestAgyBinaryCheckedWithoutBinary(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	var calls atomic.Int32
 	m.readAgyVersion = func(context.Context, string) (string, error) {
 		calls.Add(1)

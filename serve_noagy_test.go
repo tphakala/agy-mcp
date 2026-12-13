@@ -4,11 +4,37 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
+
+// hermeticServeEnv returns the environment for starting the real binary in a
+// test: the ambient environment without any AGY_MCP_* setting or XDG_STATE_HOME,
+// so nothing from the developer's shell changes how the server starts (an invalid
+// AGY_MCP_USAGE_* value would make it refuse to start); an empty PATH directory,
+// so agy cannot be found; a private state dir, so the run cannot touch the
+// developer's real job store; and HOME and USERPROFILE pinned to a temp dir, so
+// the run does not depend on the ambient home. env entries are appended last, and
+// exec.Cmd keeps only the last value of a repeated key, so they override the base
+// values.
+func hermeticServeEnv(t *testing.T, env ...string) []string {
+	t.Helper()
+	home := t.TempDir()
+	out := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "AGY_MCP_") || strings.HasPrefix(kv, "XDG_STATE_HOME=")
+	})
+	out = append(out,
+		"PATH="+t.TempDir(),
+		"AGY_MCP_STATE_DIR="+testutil.StateDir(t),
+		"HOME="+home,
+		"USERPROFILE="+home,
+	)
+	return append(out, env...)
+}
 
 // TestServeIntrospectsWithoutAgy is the end-to-end guarantee behind the deferred
 // lookup: the real binary, started with no agy reachable anywhere on PATH, must
@@ -25,18 +51,7 @@ func TestServeIntrospectsWithoutAgy(t *testing.T) {
 	}
 
 	cmd := exec.Command(bin)
-	// An empty PATH plus a state dir of our own, so the server cannot find agy and
-	// cannot touch the developer's real job store. HOME/USERPROFILE are pinned too:
-	// the XDG fallback reads them when AGY_MCP_STATE_DIR is unset, and this run
-	// must not depend on the ambient home either way.
-	home := t.TempDir()
-	cmd.Env = append(os.Environ(),
-		"PATH="+t.TempDir(),
-		"AGY_MCP_AGY_PATH=",
-		"AGY_MCP_STATE_DIR="+t.TempDir(),
-		"HOME="+home,
-		"USERPROFILE="+home,
-	)
+	cmd.Env = hermeticServeEnv(t)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "introspect", Version: "0"}, nil)
 	ctx := t.Context()
@@ -81,16 +96,7 @@ func serveStartupStderr(t *testing.T, args []string, env ...string) string {
 
 	cmd := exec.Command(bin, args...)
 	cmd.Stderr = stderr
-	home := t.TempDir()
-	cmd.Env = append(os.Environ(),
-		"PATH="+t.TempDir(),
-		"AGY_MCP_AGY_PATH=",
-		"AGY_MCP_HTTP_TOKEN=",
-		"AGY_MCP_STATE_DIR="+t.TempDir(),
-		"HOME="+home,
-		"USERPROFILE="+home,
-	)
-	cmd.Env = append(cmd.Env, env...)
+	cmd.Env = hermeticServeEnv(t, env...)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "introspect", Version: "0"}, nil)
 	cs, err := client.Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
@@ -160,14 +166,7 @@ func TestRunWithoutAgyFailsPerCall(t *testing.T) {
 	}
 
 	cmd := exec.Command(bin)
-	home := t.TempDir()
-	cmd.Env = append(os.Environ(),
-		"PATH="+t.TempDir(),
-		"AGY_MCP_AGY_PATH=",
-		"AGY_MCP_STATE_DIR="+t.TempDir(),
-		"HOME="+home,
-		"USERPROFILE="+home,
-	)
+	cmd.Env = hermeticServeEnv(t)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "introspect", Version: "0"}, nil)
 	ctx := t.Context()

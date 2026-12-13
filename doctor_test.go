@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // TestDoctorMainRejectsExtraArgs: doctor takes no positional arguments, so a
@@ -25,7 +27,7 @@ func TestDoctorMainFailsWithoutAgy(t *testing.T) {
 	// state dir so the run never touches real state.
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("AGY_MCP_AGY_PATH", "")
-	t.Setenv("AGY_MCP_STATE_DIR", t.TempDir())
+	t.Setenv("AGY_MCP_STATE_DIR", testutil.StateDir(t))
 
 	var out, errb bytes.Buffer
 	code := doctorMain(nil, &out, &errb)

@@ -12,6 +12,7 @@ import (
 	"github.com/tphakala/agy-mcp/v2/internal/agyver"
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // TestDoctorReportsMissingAgy: with no agy resolvable, the binary check fails and
@@ -38,7 +39,7 @@ func TestDoctorConfigNamesSourcesWithoutSecret(t *testing.T) {
 	const secret = "super-secret-token-value"
 	m := New(config.Config{
 		AgyPath:      "/nonexistent/agy",
-		StateDir:     t.TempDir(),
+		StateDir:     testutil.StateDir(t),
 		HTTPToken:    secret,
 		DefaultModel: "gemini-3.1-pro-high",
 	})
@@ -172,7 +173,7 @@ func TestDoctorConfigSourcesFromEnv(t *testing.T) {
 // readAgyVersion seam so no real outdated agy is needed. This covers a branch of
 // checkAgyVersion that previously had no test.
 func TestDoctorVersionCheckFailsBelowFloor(t *testing.T) {
-	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	m.readAgyVersion = func(context.Context, string) (string, error) {
 		return "1.1.7", nil // well-formed, but below the floor
 	}
@@ -201,7 +202,7 @@ func TestDoctorVersionCheckFailsBelowFloor(t *testing.T) {
 // does not pin it, since it fails identically whether checkAgyReachable re-probes
 // the version or reuses a primed cache.)
 func TestDoctorReachableFailsWhenListingUnavailable(t *testing.T) {
-	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	m.readAgyVersion = func(context.Context, string) (string, error) {
 		return agyver.Required.String(), nil // version gate passes; the models exec is what fails
 	}
@@ -277,7 +278,7 @@ func TestCheckADCEnv(t *testing.T) {
 func TestDoctorADCEnvUsesVersionCheckVersion(t *testing.T) {
 	t.Setenv(envADCAuth, "1")
 	t.Setenv(envUseADC, "")
-	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	var probes atomic.Int32
 	m.readAgyVersion = func(context.Context, string) (string, error) {
 		probes.Add(1)
@@ -317,7 +318,7 @@ func TestDoctorADCEnvSkipsVersionCaveatWhenVersionCheckFails(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(envADCAuth, "1")
 			t.Setenv(envUseADC, "")
-			cfg := config.Config{AgyPath: "/nonexistent/agy", StateDir: t.TempDir(), MaxConcurrency: 4}
+			cfg := config.Config{AgyPath: "/nonexistent/agy", StateDir: testutil.StateDir(t), MaxConcurrency: 4}
 			if tc.noAgy {
 				noAgyOnPath(t)
 				cfg.AgyPath = ""
@@ -393,7 +394,7 @@ func findCheck(t *testing.T, r DoctorReport, name string) CheckResult {
 // project and region stay out of the report, including the reachable check that
 // re-runs the gate when the version check did not prime the cache (issue #211).
 func TestDoctorVersionCheckRedactsAgyErrorInUnparseableOutput(t *testing.T) {
-	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	m.readAgyVersion = func(context.Context, string) (string, error) {
 		return measuredAgyErrorStderr, nil
 	}

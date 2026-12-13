@@ -18,7 +18,7 @@ import (
 func TestListAgentsReturnsConfiguredNames(t *testing.T) {
 	skipIfWindows(t, "Unix-specific: WriteFakeAgy emits a bash script that is not executable on Windows; ListAgents decoding is covered on Linux")
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Agents: []string{"reviewer", "researcher"}})
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	got, err := m.ListAgents(t.Context(), "")
 	if err != nil {
@@ -34,7 +34,7 @@ func TestListAgentsReturnsConfiguredNames(t *testing.T) {
 func TestListAgentsEmptyCatalog(t *testing.T) {
 	skipIfWindows(t, "Unix-specific: WriteFakeAgy emits a bash script that is not executable on Windows")
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{})
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	got, err := m.ListAgents(t.Context(), "")
 	if err != nil {
@@ -50,7 +50,7 @@ func TestListAgentsEmptyCatalog(t *testing.T) {
 func TestListAgentsIncludesStderrOnError(t *testing.T) {
 	skipIfWindows(t, "Unix-specific: WriteFakeAgy emits a bash script that is not executable on Windows")
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stderr: "agy: not logged in", Exit: 1})
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	_, err := m.ListAgents(t.Context(), "")
 	if err == nil || !strings.Contains(err.Error(), "not logged in") {
@@ -70,7 +70,7 @@ func TestListAgentsMissingCwdFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(config.Config{AgyPath: exe, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: exe, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	m.markAgyVerified(exe)
 
 	_, err = m.ListAgents(t.Context(), filepath.Join(t.TempDir(), "missing"))

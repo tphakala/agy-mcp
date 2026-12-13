@@ -28,7 +28,7 @@ func TestListAgentsToleratesWaitDelay(t *testing.T) {
 	agy := writeProbeScript(t, "agents", body)
 	reapPidFile(t, pidFile)
 
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	got, err := m.ListAgents(t.Context(), "")
 	if err != nil {
 		t.Fatalf("ListAgents: %v; a descendant holding the pipe must not fail the listing", err)
@@ -55,7 +55,7 @@ func newProjectAgentsManager(t *testing.T, projectDir string) *Manager {
 		ProjectDir:    projectDir,
 		ProjectAgents: []string{"proj"},
 	})
-	return New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	return New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 }
 
 // TestListAgentsWithCwdListsProjectAgents: a cwd is normalized (symlinks

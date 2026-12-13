@@ -41,7 +41,7 @@ func startRunningJobForWait(t *testing.T, sleep time.Duration, convLabel string,
 		CachePath: cachePath,
 		CacheJSON: cacheJSON,
 	})
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	// No ConversationIDWait: this fixture starts jobs through StartJob, which does
 	// not wait for a conversation id, so the budget never applies here.
 	c := config.Config{AgyPath: agy, SupervisorExe: sup, StateDir: stateDir,

@@ -13,11 +13,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/manager"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 func testManager(t *testing.T) *manager.Manager {
 	t.Helper()
-	return manager.New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4, DefaultTimeout: time.Minute,
+	return manager.New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4, DefaultTimeout: time.Minute,
 		ConversationCacheFile: filepath.Join(t.TempDir(), "last_conversations.json")})
 }
 

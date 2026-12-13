@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 func TestHookWaitWakesOnTimeout(t *testing.T) {
@@ -119,7 +121,7 @@ func TestHookWaitWakesOnInterruptDuringCollectedGrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 

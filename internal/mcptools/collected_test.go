@@ -9,6 +9,7 @@ import (
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 	"github.com/tphakala/agy-mcp/v2/internal/manager"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // These tests stage an already finished job on disk instead of running a shell
@@ -31,7 +32,7 @@ func stateOf(t *testing.T, sc any) any {
 // manager over it with the job's id.
 func stageTerminalJob(t *testing.T) (mgr *manager.Manager, jobID string) {
 	t.Helper()
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	jobID = "job-collected-staged-1"
 	store := jobstore.New(stateDir)
 	dir, err := store.Create(jobstore.Meta{

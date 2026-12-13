@@ -65,9 +65,16 @@ jobs:
       - name: Test (Windows)
         if: matrix.os == 'windows-latest'
         run: go test ./...
-      - name: Test (macOS, race)
+      # The state directory check refuses a root that group or others can write
+      # (issue #263), so a test that hands it a bare t.TempDir() passes under
+      # umask 022 and fails under 0002. This step sets 0002 so CI covers both
+      # umasks across the two POSIX runners; Linux keeps the runner default.
+      # -count=1 so a result cached under another umask cannot stand in for it.
+      - name: Test (macOS, race, umask 0002)
         if: matrix.os == 'macos-latest'
-        run: go test ./... -race
+        run: |
+          umask 0002
+          go test ./... -race -count=1
   lint:
     name: Lint
     runs-on: ubuntu-latest

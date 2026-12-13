@@ -139,7 +139,7 @@ func TestRunJobSubcommandEndToEnd(t *testing.T) {
 	// A job dir inside a store layout, as the server creates it: run-job verifies
 	// the directories above the job dir, and a bare t.TempDir() sits under a
 	// shared temp directory on some systems.
-	jobDir, err := jobstore.New(t.TempDir()).Create(jobstore.Meta{ID: "e2e-1", AgyPath: agy, Args: []string{"-p", "x"}})
+	jobDir, err := jobstore.New(testutil.StateDir(t)).Create(jobstore.Meta{ID: "e2e-1", AgyPath: agy, Args: []string{"-p", "x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestRunJobDeniedActionsEndToEnd(t *testing.T) {
 		Stderr:        "jetski: no output produced (refused command permission)\n",
 	})
 
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	dir, err := jobstore.New(stateDir).Create(jobstore.Meta{
 		ID:        "denied-1",
 		AgyPath:   agy,
@@ -231,7 +231,7 @@ func TestRunJobCancelViaSignal(t *testing.T) {
 	// only an external cancel signal can stop it.
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stdout: "x", Sleep: 60 * time.Second})
 	// Inside a store layout, for the same reason as TestRunJobSubcommandEndToEnd.
-	jobDir, err := jobstore.New(t.TempDir()).Create(jobstore.Meta{ID: "cancel-1", AgyPath: agy, Args: []string{"-p", "x"}})
+	jobDir, err := jobstore.New(testutil.StateDir(t)).Create(jobstore.Meta{ID: "cancel-1", AgyPath: agy, Args: []string{"-p", "x"}})
 	if err != nil {
 		t.Fatal(err)
 	}

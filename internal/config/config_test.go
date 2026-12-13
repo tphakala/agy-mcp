@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // fakeAgyOnPath puts an executable named "agy" on PATH and clears the path
@@ -50,7 +52,7 @@ func TestResolveDefaultModelAndJobTTL(t *testing.T) {
 	// works only until a run also sets effort, which agy then refuses (issue #135).
 	// Resolve itself is pass-through, so this pins the value, not a normalization.
 	t.Setenv("AGY_MCP_DEFAULT_MODEL", "gemini-3.1-pro-high")
-	t.Setenv("AGY_MCP_STATE_DIR", t.TempDir())
+	t.Setenv("AGY_MCP_STATE_DIR", testutil.StateDir(t))
 	fakeAgyOnPath(t)
 
 	c, err := Resolve()
@@ -73,7 +75,7 @@ func TestResolveDefaultModelAndJobTTL(t *testing.T) {
 // kept untagged so it also covers Windows.)
 func TestResolveWaitSkipsAgyLookupWhenPresent(t *testing.T) {
 	fakeAgyOnPath(t)
-	t.Setenv("AGY_MCP_STATE_DIR", t.TempDir())
+	t.Setenv("AGY_MCP_STATE_DIR", testutil.StateDir(t))
 
 	c, err := Resolve()
 	if err != nil {
@@ -186,7 +188,7 @@ func TestResolveAgyPathOverrideNotExecutable(t *testing.T) {
 // a container that has no agy). Defer that lookup to the first exec instead.
 func TestResolveWithoutAgyOnPathDefers(t *testing.T) {
 	t.Setenv("AGY_MCP_AGY_PATH", "")
-	t.Setenv("AGY_MCP_STATE_DIR", t.TempDir())
+	t.Setenv("AGY_MCP_STATE_DIR", testutil.StateDir(t))
 	t.Setenv("PATH", t.TempDir()) // an empty dir: no agy anywhere on PATH
 
 	c, err := Resolve()
@@ -324,7 +326,7 @@ func TestResolveHTTPToken(t *testing.T) {
 // percent values from the environment, and fail startup on a bad value or on a
 // critical threshold above the low one.
 func TestResolveUsageSettings(t *testing.T) {
-	t.Setenv("AGY_MCP_STATE_DIR", t.TempDir())
+	t.Setenv("AGY_MCP_STATE_DIR", testutil.StateDir(t))
 	fakeAgyOnPath(t)
 
 	c, err := Resolve()
@@ -357,7 +359,7 @@ func TestResolveUsageRejectsBadValues(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("AGY_MCP_STATE_DIR", t.TempDir())
+			t.Setenv("AGY_MCP_STATE_DIR", testutil.StateDir(t))
 			fakeAgyOnPath(t)
 			t.Setenv(tt.key, tt.val)
 			if _, err := Resolve(); err == nil || !strings.Contains(err.Error(), tt.key) {
@@ -368,7 +370,7 @@ func TestResolveUsageRejectsBadValues(t *testing.T) {
 }
 
 func TestResolveUsageCriticalAboveLowFails(t *testing.T) {
-	t.Setenv("AGY_MCP_STATE_DIR", t.TempDir())
+	t.Setenv("AGY_MCP_STATE_DIR", testutil.StateDir(t))
 	fakeAgyOnPath(t)
 	t.Setenv("AGY_MCP_USAGE_LOW", "10")
 	t.Setenv("AGY_MCP_USAGE_CRITICAL", "20")

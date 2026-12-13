@@ -10,6 +10,7 @@ import (
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // TestGarbageCollectKeepsExpiredButAliveJob pins GC's core safety invariant: a
@@ -21,7 +22,7 @@ func TestGarbageCollectKeepsExpiredButAliveJob(t *testing.T) {
 	// processAlive pins liveness by the recorded start time (set below), so any
 	// real, live process stands in as the supervisor. SupervisorExe feeds only
 	// the Linux comm fallback, which a recorded start time bypasses.
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4, JobTTL: time.Hour, SupervisorExe: "sleep"})
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4, JobTTL: time.Hour, SupervisorExe: "sleep"})
 
 	cmd := exec.Command("sleep", "30")
 	if err := cmd.Start(); err != nil {

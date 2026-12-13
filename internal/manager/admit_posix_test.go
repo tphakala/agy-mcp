@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // twoManagers returns two managers that share one state dir, modeling two sibling
@@ -13,7 +15,7 @@ import (
 // they share AGY_MCP_STATE_DIR and so must serialize through the on-disk locks).
 func twoManagers(t *testing.T) (m1, m2 *Manager) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testutil.StateDir(t)
 	opts := managerOpts{stateDir: dir, maxConcurrency: 4}
 	return newManager(t, opts), newManager(t, opts)
 }
@@ -22,7 +24,7 @@ func twoManagers(t *testing.T) (m1, m2 *Manager) {
 // refused to a sibling manager sharing the state dir, then admittable once released.
 // This is the cross-process serialization the in-process gate alone cannot provide.
 func TestIdempotencyClaimExcludesAcrossManagers(t *testing.T) {
-	state := t.TempDir()
+	state := testutil.StateDir(t)
 	m1 := newManager(t, managerOpts{stateDir: state, maxConcurrency: 4})
 	m2 := newManager(t, managerOpts{stateDir: state, maxConcurrency: 4})
 

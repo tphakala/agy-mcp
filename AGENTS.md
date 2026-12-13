@@ -85,6 +85,9 @@ Any new directory under the state root must be created owner-only.
   darwin`, Windows code lives in `_windows.go`. The fake agy and fake supervisor are shell scripts, so
   tests that spawn them must not run on Windows (a `_posix_test.go` file, a `!windows` build tag, or a
   runtime skip); code paths shared with Windows also need a test that runs there.
+- **Test state roots come from `testutil.StateDir(t)`.** A test that needs a state root (config
+  `StateDir`, `AGY_MCP_STATE_DIR`, or a jobstore root a run-job test uses) gets it from
+  `testutil.StateDir(t)`, never a bare `t.TempDir()`, whose mode follows the umask (issue #263).
 - **Tests must be able to fail.** For each new test, name the production line whose removal should
   turn it red, remove it, and watch the test fail on an assertion. A test whose supervisor writes the
   job directory and exits on its own should wait for its exit-code sentinel before `t.TempDir` cleanup

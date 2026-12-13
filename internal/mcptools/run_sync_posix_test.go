@@ -59,7 +59,7 @@ func newTestManagerCfg(t *testing.T, fake testutil.FakeAgy, adjust func(*config.
 		t.Fatal(err)
 	}
 	sup := testutil.WriteFakeSupervisor(t, testutil.FakeSupervisor{AgyPath: agy, Agy: &fake})
-	stateDir = t.TempDir()
+	stateDir = testutil.StateDir(t)
 	c := config.Config{AgyPath: agy, SupervisorExe: sup, StateDir: stateDir,
 		DefaultTimeout: time.Minute, MaxConcurrency: 4,
 		ConversationCacheFile: cachePath}
