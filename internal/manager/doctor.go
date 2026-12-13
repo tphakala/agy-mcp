@@ -226,9 +226,11 @@ func (m *Manager) checkAgyReachable(ctx context.Context) CheckResult {
 // then proven writable by a probe file that is removed at once; a not-yet-created
 // dir (a fresh install that has run no job) is healthy as long as the nearest
 // existing ancestor is a writable directory, since the server creates the state
-// dir at startup. Only a state dir that exists but is not private or cannot be
-// written, whose parent cannot be created into, or that is or sits below a
-// symbolic link whose target does not exist, is a failure. Every failure names
+// dir at startup. Every other outcome is a failure: no dir configured, a dir
+// that is not private, cannot be written, is not a directory or cannot be
+// stat'ed, a missing dir whose parent cannot be resolved or created into, and a
+// dir that is or sits below a symbolic link whose target does not exist. Every
+// failure names
 // AGY_MCP_STATE_DIR as the way to use another location (VerifyStateDir's errors
 // already do, so they are passed through as they are).
 func (m *Manager) checkStateDir() CheckResult {
