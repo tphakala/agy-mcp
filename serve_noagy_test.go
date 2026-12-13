@@ -14,7 +14,8 @@ import (
 
 // hermeticServeEnv returns the environment for starting the real binary in a
 // test: the ambient environment without any AGY_MCP_* setting or XDG_STATE_HOME,
-// so nothing from the developer's shell changes how the server starts (an invalid
+// matched ignoring case as Windows matches environment names, so nothing from the
+// developer's shell changes how the server starts (an invalid
 // AGY_MCP_USAGE_* value would make it refuse to start); an empty PATH directory,
 // so agy cannot be found; a private state dir, so the run cannot touch the
 // developer's real job store; and HOME and USERPROFILE pinned to a temp dir, so
@@ -25,6 +26,7 @@ func hermeticServeEnv(t *testing.T, env ...string) []string {
 	t.Helper()
 	home := t.TempDir()
 	out := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		kv = strings.ToUpper(kv)
 		return strings.HasPrefix(kv, "AGY_MCP_") || strings.HasPrefix(kv, "XDG_STATE_HOME=")
 	})
 	out = append(out,
