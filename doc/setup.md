@@ -68,7 +68,7 @@ None of these variables reach agy. agy-mcp removes every variable whose name sta
 
 ### State directory
 
-On POSIX systems the state directory and its `jobs/` and `locks/` subdirectories must be owned by the user running agy-mcp and not writable by group or others. `jobs/` and `locks/` must not be symbolic links; the state directory itself may be one, and its target is checked. agy-mcp creates all three with mode 0700 when the server starts, so a default install passes.
+On POSIX systems the state directory and its `jobs/` and `locks/` subdirectories must be owned by the user running agy-mcp and not writable by group or others. `jobs/` and `locks/` must not be symbolic links; the state directory itself may be one, and its target is checked. On every platform, a regular file where one of the three directories belongs also fails the check. agy-mcp creates all three with mode 0700 when the server starts, so a default install passes.
 
 The directories above the state directory are not checked, so point a custom `AGY_MCP_STATE_DIR` at a location under directories other users cannot write, as the default under your home directory normally is.
 
@@ -80,7 +80,7 @@ If a directory fails the check:
 - `hook-wait` stays silent, as it does for any state directory it cannot use
 - `agy-mcp doctor` reports the failure
 
-The fix is `chmod 700 <dir>` for a directory others can write, removing the link for a symbolic link, or a directory you own for one with another owner. `AGY_MCP_STATE_DIR` can point to another directory in every case.
+The fix is `chmod 700 <dir>` for a directory others can write, removing the link for a symbolic link or the file for a regular file, or a directory you own for one with another owner. `AGY_MCP_STATE_DIR` can point to another directory in every case.
 
 ## Sign-in
 

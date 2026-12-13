@@ -215,10 +215,10 @@ func TestDoctorStateDirNotConfigured(t *testing.T) {
 // isolated run would be refused there (issue #250). Going through Doctor pins
 // the check's place in the report as well as its verdict.
 func TestDoctorIsolatedRunsWarnsUnderGitWorkTree(t *testing.T) {
-	repo := t.TempDir()
-	mkdirAll(t, filepath.Join(repo, ".git"))
-	state := filepath.Join(repo, "state")
-	mkdirAll(t, state)
+	// The state root is the work tree's top level: a private root from
+	// testutil.StateDir with a .git entry in it.
+	state := testutil.StateDir(t)
+	mkdirAll(t, filepath.Join(state, ".git"))
 	noAgyOnPath(t)
 	m := newManager(t, managerOpts{stateDir: state})
 
@@ -226,8 +226,8 @@ func TestDoctorIsolatedRunsWarnsUnderGitWorkTree(t *testing.T) {
 	if got.Status != CheckWarn {
 		t.Fatalf("isolated runs check = %v (%s), want WARN under a git work tree", got.Status, got.Detail)
 	}
-	if !strings.Contains(got.Detail, "git work tree "+repo) || !strings.Contains(got.Detail, config.EnvStateDir) {
-		t.Errorf("detail should name the work tree %s and %s, got: %s", repo, config.EnvStateDir, got.Detail)
+	if !strings.Contains(got.Detail, "git work tree "+state) || !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should name the work tree %s and %s, got: %s", state, config.EnvStateDir, got.Detail)
 	}
 }
 
@@ -236,6 +236,9 @@ func TestDoctorIsolatedRunsWarnsUnderGitWorkTree(t *testing.T) {
 // symlink-resolved form. The link's parent is outside any repository, so only
 // the resolved walk can find the root the detail must name.
 func TestDoctorIsolatedRunsWarnsThroughSymlinkedStateDir(t *testing.T) {
+	// The state dir has to sit below the repository root while the link's parent
+	// is outside it, so it cannot be a fresh testutil.StateDir; mkdirAll creates
+	// it with mode 0700, which keeps it private under any umask.
 	repo := t.TempDir()
 	mkdirAll(t, filepath.Join(repo, ".git"))
 	mkdirAll(t, filepath.Join(repo, "state"))

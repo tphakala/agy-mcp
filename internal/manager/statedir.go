@@ -2,6 +2,7 @@ package manager
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
@@ -17,7 +18,8 @@ import (
 // state root are not checked: a custom AGY_MCP_STATE_DIR must sit under
 // directories other users cannot write, as the default location under the
 // user's home directory normally does. Windows access control is not expressed
-// in mode bits, so nothing is checked there.
+// in mode bits, so owner and mode are not checked there; that each entry is a
+// directory is checked on every platform (see VerifyStateDir).
 
 // stateDirHint ends a state-directory error that does not otherwise say how to
 // get past it. Shared by startup (EnsurePrivateStateDir, checkPrivateDir) and
@@ -27,15 +29,33 @@ const stateDirHint = " (to use another location, set " + config.EnvStateDir + ")
 // VerifyStateDir checks the state root, jobs/ and locks/ under it. A directory
 // that does not exist yet passes, so a fresh install and a read-only observer are
 // not refused; EnsurePrivateStateDir creates them before the server relies on
-// them. The error names the offending path and how to fix it.
+// them. On every platform, a path that exists but is not a directory is refused,
+// so a regular file named jobs or locks is reported with the fix instead of
+// failing later in a mkdir under it. The error names the offending path and how
+// to fix it.
 func VerifyStateDir(stateDir string) error {
-	if err := checkPrivateDir(stateDir, true); err != nil {
+	if err := checkStateEntry(stateDir, true); err != nil {
 		return err
 	}
 	for _, sub := range []string{jobstore.JobsDir, locksDir} {
-		if err := checkPrivateDir(filepath.Join(stateDir, sub), false); err != nil {
+		if err := checkStateEntry(filepath.Join(stateDir, sub), false); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkStateEntry applies checkPrivateDir's owner and mode rule (POSIX only) and
+// then refuses an existing path that is not a directory. The type check follows a
+// link, so it adds no refusal for a link to a directory; checkPrivateDir decides
+// whether a link is allowed there. A path that cannot be stat'd is left to
+// checkPrivateDir and to the mkdir that follows.
+func checkStateEntry(path string, followSymlink bool) error {
+	if err := checkPrivateDir(path, followSymlink); err != nil {
+		return err
+	}
+	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory; agy-mcp creates it as a directory: remove it, or set %s to another directory", path, config.EnvStateDir)
 	}
 	return nil
 }

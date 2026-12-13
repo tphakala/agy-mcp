@@ -277,20 +277,30 @@ func (m *Manager) checkStateDir() CheckResult {
 // checkIsolatedRuns reports a git work tree above the state directory, where
 // prepareWorkDir refuses every isolated run, using the same walk. It starts at
 // jobs/ (an ancestor of every job directory) or, before the server has created
-// it, at its nearest existing ancestor. Only isolated runs are affected, so a
-// find or an error is a warning rather than a failure.
+// it, at its nearest existing ancestor. A jobs/ that exists but is not a
+// directory, or cannot be stat'd, is reported as a check it cannot make. Only
+// isolated runs are affected, so a find or an error is a warning rather than a
+// failure.
 func (m *Manager) checkIsolatedRuns() CheckResult {
 	dir := m.cfg.StateDir
 	cannotCheck := func(err error) CheckResult {
 		return CheckResult{checkIsolatedRunsName, CheckWarn, fmt.Sprintf("cannot check whether %s is inside a git work tree: %v", dir, err)}
 	}
 	start := filepath.Join(dir, jobstore.JobsDir)
-	if _, err := os.Stat(start); os.IsNotExist(err) {
+	switch fi, err := os.Stat(start); {
+	case os.IsNotExist(err):
 		anc, aerr := nearestExistingDir(start)
 		if aerr != nil {
 			return cannotCheck(aerr)
 		}
 		start = anc
+	case err != nil:
+		return cannotCheck(err)
+	case !fi.IsDir():
+		// The walk would probe jobs/.git under a file: Windows reports that as
+		// not existing and climbs on, so the check would pass a layout the state
+		// dir check fails.
+		return cannotCheck(fmt.Errorf("%s is not a directory", start))
 	}
 	root, found, err := gitWorkTreeAbove(start)
 	switch {
