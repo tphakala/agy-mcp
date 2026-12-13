@@ -15,7 +15,7 @@ concurrency:
 env:
   # Pinned to match the local toolchain so local runs and CI use the same
   # linter version (and the same ruleguard behavior).
-  GOLANGCI_LINT_VERSION: 'v2.15.0'
+  GOLANGCI_LINT_VERSION: 'v2.16.0'
 jobs:
   build:
     name: Build and test
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: '1.27'
           check-latest: true
       # build + vet on every OS proves the package compiles cross-platform. Job
       # supervision runs on Linux, macOS, and Windows, so all three run the test
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: '1.27'
           check-latest: true
       # The ruleguard matchers in rules/*.go carry the //go:build ruleguard tag, so a
       # syntax error in one compiles clean under the normal toolchain and silently
