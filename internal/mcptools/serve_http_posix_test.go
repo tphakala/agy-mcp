@@ -5,6 +5,7 @@ package mcptools
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -78,8 +79,10 @@ func TestHTTPShutdownEndsBlockedWait(t *testing.T) {
 			if sc["state"] != manager.StateRunning {
 				t.Fatalf("state = %v, want running", sc["state"])
 			}
-			if sc["note"] != noteShutdown {
-				t.Fatalf("note = %q, want the shutdown note", sc["note"])
+			// Check the text the caller reads, not the constant against itself: the
+			// note must say why the wait ended and not to wait on this server.
+			if note, _ := sc["note"].(string); !strings.Contains(note, "server shutting down") || !strings.Contains(note, "once the server is back") {
+				t.Fatalf("note = %q, want the shutdown note", note)
 			}
 			select {
 			case err := <-served:

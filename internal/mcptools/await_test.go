@@ -50,6 +50,9 @@ func TestAwaitJobAfterShutdownStarted(t *testing.T) {
 				if sc["state"] != manager.StateDone || sc["result"] != "RESULT" {
 					t.Fatalf("state %v result %v, want done RESULT", sc["state"], sc["result"])
 				}
+				if note, ok := sc["note"]; ok {
+					t.Fatalf("terminal result carries note %q, want none", note)
+				}
 				if !mgr.Collected(jobID) {
 					t.Fatal("terminal outcome returned but the job was not marked collected")
 				}

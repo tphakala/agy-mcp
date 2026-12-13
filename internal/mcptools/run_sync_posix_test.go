@@ -178,8 +178,8 @@ func TestAgyRunSyncOverrunReturnsJobID(t *testing.T) {
 	if jobID == "" {
 		t.Fatal("empty job id")
 	}
-	if note, _ := sc["note"].(string); note == "" {
-		t.Fatal("expected an overrun note")
+	if sc["note"] != noteWaitCap {
+		t.Fatalf("note = %q, want the wait-cap note", sc["note"])
 	}
 
 	// The overrun must not have cancelled the job: it finishes on its own.
@@ -400,8 +400,8 @@ func TestAgyRunSyncDoesNotPayTheConversationIDBudget(t *testing.T) {
 	if sc["state"] != manager.StateRunning {
 		t.Fatalf("state = %v, want running: the 100ms cap must expire on a 20s run", sc["state"])
 	}
-	if note, _ := sc["note"].(string); note == "" {
-		t.Fatal("expected an overrun note alongside the running state")
+	if sc["note"] != noteWaitCap {
+		t.Fatalf("note = %q, want the wait-cap note alongside the running state", sc["note"])
 	}
 }
 

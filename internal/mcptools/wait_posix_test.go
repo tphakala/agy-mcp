@@ -132,8 +132,8 @@ func TestAgyWaitOverrunReturnsNote(t *testing.T) {
 	if sc["state"] != manager.StateRunning {
 		t.Fatalf("state = %v, want running", sc["state"])
 	}
-	if note, _ := sc["note"].(string); note == "" {
-		t.Fatal("expected an overrun note")
+	if sc["note"] != noteWaitCap {
+		t.Fatalf("note = %q, want the wait-cap note", sc["note"])
 	}
 
 	// The overrun must not have cancelled the job: it finishes on its own.
