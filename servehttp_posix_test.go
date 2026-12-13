@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -22,9 +23,10 @@ import (
 // wiring in HTTP mode (issues #267, #268): a SIGTERM reaches ServeHTTP through
 // main's signal context, ends an agy_wait blocked on a running job with the
 // still-running shutdown result, and a second SIGTERM during the drain kills the
-// process at once. The go-sdk client's standalone event stream holds the 5s
-// drain open, so without the second signal's default action the process would
-// keep running well past the bound below.
+// process before the drain ends. The go-sdk client's standalone event stream
+// holds the 5s drain open, so without the second signal's default action the
+// process exits on its own once the drain ends, and the exit status and drain
+// log checks at the end fail.
 func TestServeHTTPSignalEndsWaitThenSecondSignalExits(t *testing.T) {
 	stateDir := testutil.StateDir(t)
 	srv := startHTTPServer(t, nil, config.EnvStateDir+"="+stateDir)
@@ -78,21 +80,31 @@ func TestServeHTTPSignalEndsWaitThenSecondSignalExits(t *testing.T) {
 		t.Fatalf("state %v job_id %v note %q, want running %s with the shutdown note", sc["state"], sc["job_id"], note, jobID)
 	}
 
-	// Leave main's AfterFunc time to restore the default signal handling; the
-	// drain still has most of its 5s left.
+	// The client's event stream holds the 5s drain, so the server must still be
+	// running a moment after the stop began.
 	time.Sleep(200 * time.Millisecond)
 	select {
 	case <-srv.exited:
 		t.Fatalf("server exited before the second signal (%v); the client's event stream should hold the drain", srv.waitErr)
 	default:
 	}
-	if err := srv.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("second SIGTERM: %v", err)
-	}
-	select {
-	case <-srv.exited:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server did not exit within 2s of the second SIGTERM")
+	// Repeat the second signal until the process exits: main restores the
+	// default handling from a goroutine, so a signal sent before that runs is
+	// absorbed. Without the restore every signal is absorbed and the process
+	// exits on its own once the drain ends, which the status check below fails.
+	deadline := time.After(10 * time.Second)
+signalLoop:
+	for {
+		if err := srv.cmd.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Fatalf("second SIGTERM: %v", err)
+		}
+		select {
+		case <-srv.exited:
+			break signalLoop
+		case <-time.After(100 * time.Millisecond):
+		case <-deadline:
+			t.Fatal("server did not exit within 10s of the second SIGTERM")
+		}
 	}
 	exitErr, ok := errors.AsType[*exec.ExitError](srv.waitErr)
 	if !ok {
@@ -101,5 +113,11 @@ func TestServeHTTPSignalEndsWaitThenSecondSignalExits(t *testing.T) {
 	ws, ok := exitErr.Sys().(syscall.WaitStatus)
 	if !ok || !ws.Signaled() || ws.Signal() != syscall.SIGTERM {
 		t.Fatalf("exit %v, want killed by SIGTERM", srv.waitErr)
+	}
+	// A signal that lands after serve returned (its deferred stop also restores
+	// the default handling) kills the process too, but only once the drain has
+	// ended, and serveHTTP logs that end. The kill must come before it.
+	if out := srv.stderr(t); strings.Contains(out, "drain window of") {
+		t.Fatalf("server was killed only after the drain ended; stderr:\n%s", out)
 	}
 }
