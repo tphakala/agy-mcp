@@ -55,9 +55,10 @@ const (
 // so their semantics cannot drift. On a wait-cap overrun the returned output
 // carries the still-running note noteWaitCap. When shutdown closes, the wait
 // ends early with the same still-running result carrying noteShutdown (issue
-// #255); a nil shutdown never closes. A terminal outcome is recorded as collected
-// unless the call was already cancelled (see markCollected), and wins over a shutdown that has already begun: the job's
-// status is read before the shutdown is observed.
+// #255); a nil shutdown never closes. A terminal outcome is recorded as
+// collected unless the call was already cancelled (see markCollected), and wins
+// over a shutdown that has already begun: the job's status is read before the
+// shutdown is observed.
 func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manager, jobID string, deadline time.Time, shutdown <-chan struct{}) (runSyncOutput, error) {
 	waitCtx, cancelWait := context.WithCancelCause(ctx)
 	defer cancelWait(nil)
