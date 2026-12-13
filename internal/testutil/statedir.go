@@ -5,18 +5,18 @@ import (
 	"testing"
 )
 
-// StateDir returns a new t.TempDir() with mode 0700, for a test to use as an
+// StateDir returns a new tb.TempDir() with mode 0700, for a test to use as an
 // agy-mcp state root: config.Config.StateDir, AGY_MCP_STATE_DIR, or the root a
-// run-job test passes to jobstore.New. t.TempDir() creates its directory with
+// run-job test passes to jobstore.New. TempDir creates its directory with
 // mode 0777 minus the umask, so under a umask such as 0002 it is group-writable,
 // and the state directory checks in internal/manager refuse it on POSIX systems
 // (issue #263). On Windows the chmod only clears the read-only attribute, and the
 // state directory is not checked there.
-func StateDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
+func StateDir(tb testing.TB) string {
+	tb.Helper()
+	dir := tb.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatalf("chmod state dir %s: %v", dir, err)
+		tb.Fatalf("chmod state dir %s: %v", dir, err)
 	}
 	return dir
 }
