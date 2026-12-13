@@ -15,22 +15,54 @@ import (
 	"github.com/tphakala/agy-mcp/v2/internal/manager"
 )
 
+// stdioStopGrace is how long a stdio session stays open after ctx is cancelled,
+// so the still-running results of waits that the stop ended can be written
+// before go-sdk closes the session (issue #267).
+const stdioStopGrace = time.Second
+
 // ServeStdio runs the server over stdio until the client disconnects or ctx is
-// cancelled. stdout is the JSON-RPC stream; callers must keep all logging on
-// stderr.
-//
-// No shutdown signal is passed: go-sdk's Run closes the session on ctx cancel,
-// which drops any response still in flight (MEASURED against go-sdk 1.9.1), so
-// ending blocked waits early would deliver nothing.
+// cancelled, and returns nil in the second case. stdout is the JSON-RPC stream;
+// callers must keep all logging on stderr. When ctx is cancelled, agy_wait and
+// agy_run_sync calls blocked at that moment return their still-running result
+// at once, an agy_run still waiting for its conversation id returns its job_id
+// without one, and the session stays open for stdioStopGrace so those responses
+// can be written (see serveSession).
 func ServeStdio(ctx context.Context, mgr *manager.Manager) error {
-	return NewServer(mgr, nil).Run(ctx, &mcp.StdioTransport{})
+	return serveSession(ctx, mgr, &mcp.StdioTransport{}, stdioStopGrace)
+}
+
+// serveSession runs one MCP session over t until the client disconnects, or
+// until grace has passed since ctx was cancelled. Cancelling ctx fires the
+// tools' shutdown signal at once, so blocked waits answer while the session can
+// still write. go-sdk v1.9.1's Run closes the session as soon as its own context
+// is done, refuses every response written after that, and offers no way to wait
+// for pending writes (MEASURED against go-sdk 1.9.1: without a grace the
+// response of a wait ended by the stop was usually lost). The grace is therefore
+// a bound, not a guarantee: a call that has not answered by then gets no
+// response, and Run's close waits for its handler to return. The session also
+// still accepts requests during the grace, so a job started then may never have
+// its id reach the client; repeating the call with the same idempotency_key
+// finds it. It returns nil when the session ended because ctx was cancelled. A
+// timer that fires after Run already returned (stdin EOF inside the grace) only
+// cancels a finished context.
+func serveSession(ctx context.Context, mgr *manager.Manager, t mcp.Transport, grace time.Duration) error {
+	runCtx, cancelRun := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelRun()
+	stopAfter := context.AfterFunc(ctx, func() { time.AfterFunc(grace, cancelRun) })
+	defer stopAfter()
+	err := NewServer(mgr, ctx.Done()).Run(runCtx, t)
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
 }
 
 // HTTPHandler returns an http.Handler that serves the agy tools over the
 // Streamable HTTP transport. The same manager backs every session. stopping
 // closes when the server begins shutting down; agy_wait and agy_run_sync calls
 // blocked at that moment return the job's still-running state with a note
-// (see awaitJob). A nil stopping never closes.
+// (see awaitJob), and an agy_run still waiting for its conversation id returns
+// its job_id without one. A nil stopping never closes.
 //
 // The handler is wrapped with cross-origin protection: a state-changing
 // cross-origin browser POST (signalled by Sec-Fetch-Site or a mismatched Origin)

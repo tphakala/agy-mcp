@@ -28,10 +28,27 @@ func parseWait(s string) (time.Duration, error) {
 	return min(d, maxSyncWait()), nil
 }
 
-// errServerShutdown is the cause awaitJob cancels its wait with when the server
-// begins shutting down, so that cancellation can be told apart from the client's
-// and answered with the still-running result instead of an error (issue #255).
+// errServerShutdown is the cause untilShutdown cancels with when the server
+// begins shutting down, so that awaitJob can tell that cancellation apart from
+// the client's and answer with the still-running result instead of an error
+// (issue #255).
 var errServerShutdown = errors.New("server shutting down")
+
+// untilShutdown returns a copy of ctx that is also cancelled, with cause
+// errServerShutdown, when shutdown closes. A closed shutdown fires at once, so a
+// call that arrives after the stop began is ended too; a nil shutdown never
+// fires, so the watcher then exits with the call. The caller must call cancel.
+func untilShutdown(ctx context.Context, shutdown <-chan struct{}) (context.Context, context.CancelCauseFunc) {
+	waitCtx, cancel := context.WithCancelCause(ctx)
+	go func() {
+		select {
+		case <-shutdown:
+			cancel(errServerShutdown)
+		case <-waitCtx.Done():
+		}
+	}()
+	return waitCtx, cancel
+}
 
 // The notes on a still-running result. Both name agy_wait before agy_status:
 // one blocking call is cheaper than an agy_status poll loop, and the note is the
@@ -55,24 +72,13 @@ const (
 // so their semantics cannot drift. On a wait-cap overrun the returned output
 // carries the still-running note noteWaitCap. When shutdown closes, the wait
 // ends early with the same still-running result carrying noteShutdown (issue
-// #255); a nil shutdown never closes. A terminal outcome is recorded as collected (see
-// markCollected), and wins over a shutdown that has already begun: the job's
-// status is read before the shutdown is observed.
+// #255); a nil shutdown never closes. A terminal outcome is recorded as
+// collected unless the call was already cancelled (see markCollected), and wins
+// over a shutdown that has already begun: the job's status is read before the
+// shutdown is observed.
 func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manager, jobID string, deadline time.Time, shutdown <-chan struct{}) (runSyncOutput, error) {
-	waitCtx, cancelWait := context.WithCancelCause(ctx)
+	waitCtx, cancelWait := untilShutdown(ctx, shutdown)
 	defer cancelWait(nil)
-	select {
-	case <-shutdown:
-		cancelWait(errServerShutdown)
-	default:
-		go func() {
-			select {
-			case <-shutdown:
-				cancelWait(errServerShutdown)
-			case <-waitCtx.Done():
-			}
-		}()
-	}
 	token := req.Params.GetProgressToken()
 	// Notify once per elapsed second, not per poll tick: the message has
 	// whole-second granularity, so finer cadence is pure stream noise.
@@ -127,7 +133,7 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 	out.Quota = quotaFor(mgr)
 	switch {
 	case terminal:
-		markCollected(mgr, jobID)
+		markCollected(ctx, mgr, jobID)
 	case shuttingDown:
 		out.Note = noteShutdown
 	default:
@@ -143,6 +149,17 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 // must not, since the marker suppresses the wake that job still owes.
 // The write is best effort: a failed write leaves the marker absent, which costs
 // one redundant wake and never a lost one.
-func markCollected(mgr *manager.Manager, jobID string) {
+//
+// A call whose context is already done skips the marker, because its response
+// may never be written (a stdio session at protocol 2026-07-28 gets no response
+// to a call it cancelled, MEASURED against go-sdk 1.9.0) and the marker would
+// suppress the wake that is then the caller's only notice; skipping costs at
+// most one redundant wake (issue #254). A cancel that lands after the marker is
+// written, before the response is, still loses the wake: go-sdk offers no hook
+// between the two.
+func markCollected(ctx context.Context, mgr *manager.Manager, jobID string) {
+	if ctx.Err() != nil {
+		return
+	}
 	_ = mgr.MarkCollected(jobID)
 }

@@ -1,6 +1,6 @@
 # How runs behave
 
-Every run is a job: agy-mcp starts a detached supervisor, which runs `agy -p --output-format stream-json` and writes its output to the job directory. The supervisor decodes the event stream as it arrives, and that is where the conversation id, the response text, the failure message and the token accounting all come from, so agy-mcp never has to infer any of them. A completed run's result and metadata are `fsync`'d, so they survive a client disconnect, a server restart or a crash. Finished jobs are kept for 24 hours by default.
+Every run is a job: agy-mcp starts a detached supervisor, which runs `agy -p --output-format stream-json` and writes its output to the job directory. The supervisor decodes the event stream as it arrives, and that is where the conversation id, the response text, the failure message and the token accounting all come from, so agy-mcp never has to infer any of them. A completed run's result and metadata are `fsync`'d, so they survive a client disconnect, a server restart or a crash. A run still in progress survives the server process exiting, but not a service manager stopping the server's whole process tree or control group, or its Job Object when that job forbids breakaway; see [Stopping the server](setup.md#stopping-the-server). Finished jobs are kept for 24 hours by default.
 
 ## A run can modify your files
 
@@ -69,7 +69,7 @@ Continuation uses agy's own durable conversation store (`--conversation <id>`), 
 
 ### When the id is known
 
-agy names the conversation in the `init` event of its stream, about a second after the process starts. `agy_run` waits briefly (up to 2s) for it, so a fresh run normally returns a real `conversation_id`. If the wait expires the field comes back empty and `agy_status` supplies it moments later; either way the thread can be continued.
+agy names the conversation in the `init` event of its stream, about a second after the process starts. `agy_run` waits briefly (up to 2s) for it, so a fresh run normally returns a real `conversation_id`. If the wait expires, or the server begins shutting down during it, the field comes back empty and `agy_status` supplies it moments later; either way the thread can be continued.
 
 `agy_run_sync` does not add that wait, which keeps its `wait` cap honest: it takes the id from the status it is already polling. A `wait` shorter than agy's init latency therefore returns an empty `conversation_id`, which `agy_status` supplies.
 

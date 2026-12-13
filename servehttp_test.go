@@ -177,15 +177,16 @@ func (b bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // connectHTTP completes the MCP initialize handshake with the server at url,
-// sending token as a bearer token unless it is empty, and closes the session at
-// cleanup (before the server started earlier is stopped).
-func connectHTTP(t *testing.T, url, token string) *mcp.ClientSession {
+// sending token as a bearer token unless it is empty, with the given client
+// options (nil for the defaults), and closes the session at cleanup (before the
+// server started earlier is stopped).
+func connectHTTP(t *testing.T, url, token string, opts *mcp.ClientOptions) *mcp.ClientSession {
 	t.Helper()
 	hc := http.DefaultClient
 	if token != "" {
 		hc = &http.Client{Transport: bearerTransport{token: token}}
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "servehttp", Version: "0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "servehttp", Version: "0"}, opts)
 	cs, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: url, HTTPClient: hc}, nil)
 	if err != nil {
 		t.Fatalf("connect with token %q: %v", token, err)
@@ -234,7 +235,7 @@ func TestServeHTTPTokenFlagOverridesEnv(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := startHTTPServer(t, tc.args, "AGY_MCP_HTTP_TOKEN="+tc.envToken)
-			cs := connectHTTP(t, srv.url, tc.accepted)
+			cs := connectHTTP(t, srv.url, tc.accepted, nil)
 			if _, err := cs.ListTools(t.Context(), nil); err != nil {
 				t.Fatalf("tools/list: %v", err)
 			}

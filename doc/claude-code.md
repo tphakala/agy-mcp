@@ -31,13 +31,13 @@ Three settings have to match your installation:
 
 ## Behavior
 
-After every `agy_run`, the hook waits in the background, off the session's critical path, for the job to finish. It then wakes Claude with a one-line message naming the `job_id` and final state, prompting the model to call `agy_status`. An `agy_run_sync` call that returned its result inline produces no wake; one that returned while the job was still running (its wait cap passed, or an HTTP-mode server began shutting down) gets the same wake as `agy_run`.
+After every `agy_run`, the hook waits in the background, off the session's critical path, for the job to finish. It then wakes Claude with a one-line message naming the `job_id` and final state, prompting the model to call `agy_status`. An `agy_run_sync` call that returned its result inline produces no wake; one that returned while the job was still running (its wait cap passed, or the server began shutting down) gets the same wake as `agy_run`.
 
 ### Jobs that do not wake
 
 A finished job produces no wake when a tool has already returned its outcome to the session:
 
-- `agy_wait` and `agy_status` record a `collected` marker in the job directory when they return a terminal state, and hook-wait exits 0 silently if it is present. The marker is written as the tool returns, so hook-wait allows up to one second for it to appear before waking. It records that the tool returned the outcome, not that the client received it, so a call abandoned in transit can leave a finished job without a wake.
+- `agy_wait` and `agy_status` record a `collected` marker in the job directory when they return a terminal state, and hook-wait exits 0 silently if it is present. The marker is written as the tool returns, so hook-wait allows up to one second for it to appear before waking. A call the client had already cancelled when the outcome was read does not record it. Otherwise it records that the tool returned the outcome, not that the client received it, so a call cancelled or lost after that point can still leave a finished job without a wake.
 - `agy_cancel` records a separate `dismissed` marker when it asks a job to stop, and hook-wait honours it only if the job then ends `cancelled`. A job that finishes on its own before the stop lands still wakes. One narrow case follows: a job that had already produced its complete answer and then exits non-zero under the cancel signal still reads as `cancelled` (with that answer kept, see [`partial`](results.md#partial-results)), so it gets no wake either. Read a job you cancelled with `agy_status` before re-running it.
 
 Every other finished job wakes, including a job nobody collected, a job cancelled without an `agy_cancel` request, and one whose wait overran while it was still running. The marker is per job, not per session, so a job collected by one session (or subagent) is not woken for in another.

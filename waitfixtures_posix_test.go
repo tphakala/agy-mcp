@@ -26,6 +26,17 @@ import (
 // for the wait manager the subcommand under test resolves.
 func startRunningJobForWait(t *testing.T, sleep time.Duration, convLabel string, drainTimeout time.Duration) string {
 	t.Helper()
+	stateDir := testutil.StateDir(t)
+	jobID := startRunningJobIn(t, stateDir, sleep, convLabel, drainTimeout)
+	t.Setenv(config.EnvStateDir, stateDir)
+	return jobID
+}
+
+// startRunningJobIn is startRunningJobForWait for a state dir the caller made,
+// without touching the environment, so a test can start a server on the state
+// dir first and the job after it.
+func startRunningJobIn(t *testing.T, stateDir string, sleep time.Duration, convLabel string, drainTimeout time.Duration) string {
+	t.Helper()
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stdout: "x", Exit: 0, Sleep: sleep})
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -41,7 +52,6 @@ func startRunningJobForWait(t *testing.T, sleep time.Duration, convLabel string,
 		CachePath: cachePath,
 		CacheJSON: cacheJSON,
 	})
-	stateDir := testutil.StateDir(t)
 	// No ConversationIDWait: this fixture starts jobs through StartJob, which does
 	// not wait for a conversation id, so the budget never applies here.
 	c := config.Config{AgyPath: agy, SupervisorExe: sup, StateDir: stateDir,
@@ -69,7 +79,6 @@ func startRunningJobForWait(t *testing.T, sleep time.Duration, convLabel string,
 		}, "fake supervisor did not finish its trailing cache write before test cleanup")
 	})
 
-	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 	return job.ID
 }
 

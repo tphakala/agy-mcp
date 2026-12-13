@@ -182,8 +182,8 @@ func TestAgyWaitSendsProgress(t *testing.T) {
 // of blocking for its wait, and the job is neither collected nor cancelled.
 func TestAgyWaitAfterShutdownReturnsRunning(t *testing.T) {
 	// The job must still be running when agy_wait reads it, after connect and
-	// agy_run, even on a loaded runner; a broken pre-check then shows up as a
-	// terminal result instead of the shutdown note.
+	// agy_run, even on a loaded runner; a broken shutdown watcher then shows up as
+	// a terminal result instead of the shutdown note.
 	mgr, stateDir := newTestManager(t, testutil.FakeAgy{Stdout: "LATE OK", Exit: 0, Sleep: 5 * time.Second})
 	stopped := make(chan struct{})
 	close(stopped)

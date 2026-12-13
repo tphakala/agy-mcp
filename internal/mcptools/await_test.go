@@ -1,8 +1,12 @@
 package mcptools
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tphakala/agy-mcp/v2/internal/manager"
@@ -70,6 +74,72 @@ func TestAwaitJobAfterShutdownStarted(t *testing.T) {
 				Arguments: map[string]any{"job_id": jobID, "wait": "5s"},
 			})
 			tc.check(t, mgr, jobID, res, err)
+		})
+	}
+}
+
+// TestAwaitJobCancelledCallLeavesJobUncollected pins issue #254: a call whose
+// context is already cancelled when it reads a terminal job still returns the
+// outcome, for a session that reads the response, but does not record the
+// collected marker, since the response may never reach the client and the marker
+// would suppress the completion wake that is then its only notice.
+func TestAwaitJobCancelledCallLeavesJobUncollected(t *testing.T) {
+	mgr, id := stageTerminalJob(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	out, err := awaitJob(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{}}, mgr, id, time.Now().Add(5*time.Second), nil)
+	if err != nil {
+		t.Fatalf("awaitJob: %v", err)
+	}
+	if out.State != manager.StateDone {
+		t.Fatalf("state %q, want done", out.State)
+	}
+	if mgr.Collected(id) {
+		t.Fatal("a cancelled call marked the job collected")
+	}
+}
+
+// TestUntilShutdownWatcherExitsWithCall pins that the watcher goroutine
+// untilShutdown starts ends with the call that cancels it, since agy_run,
+// agy_wait and agy_run_sync each start one: synctest fails the test when a
+// goroutine of the bubble is still blocked at its end. The open-shutdown row is
+// the one that guards the exit on the call's own cancel; the nil row would stop
+// testing anything if untilShutdown skipped the watcher for a nil channel. The
+// closed row checks the cause awaitJob relies on to tell a stop from a client
+// cancel.
+func TestUntilShutdownWatcherExitsWithCall(t *testing.T) {
+	cases := []struct {
+		name      string
+		open      bool // make a shutdown channel (inside the bubble)
+		close     bool // close it before cancelling
+		wantCause error
+	}{
+		{name: "nil shutdown", wantCause: context.Canceled},
+		{name: "open shutdown", open: true, wantCause: context.Canceled},
+		{name: "closed shutdown", open: true, close: true, wantCause: errServerShutdown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var shutdown chan struct{}
+				if tc.open {
+					shutdown = make(chan struct{})
+				}
+				// A parent the test never cancels: the bubble cancels t.Context() before
+				// it checks for blocked goroutines, which would also release a watcher
+				// that waits on the parent instead of on its own context.
+				ctx, cancel := untilShutdown(context.WithoutCancel(t.Context()), shutdown)
+				if tc.close {
+					close(shutdown)
+				} else {
+					cancel(nil)
+				}
+				<-ctx.Done()
+				if cause := context.Cause(ctx); !errors.Is(cause, tc.wantCause) {
+					t.Fatalf("cause %v, want %v", cause, tc.wantCause)
+				}
+				cancel(nil)
+			})
 		})
 	}
 }
