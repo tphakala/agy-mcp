@@ -28,13 +28,50 @@ func parseWait(s string) (time.Duration, error) {
 	return min(d, maxSyncWait()), nil
 }
 
+// errServerShutdown is the cause awaitJob cancels its wait with when the server
+// begins shutting down, so that cancellation can be told apart from the client's.
+var errServerShutdown = errors.New("server shutting down")
+
+// The notes on a still-running result. Both name agy_wait before agy_status:
+// one blocking call is cheaper than an agy_status poll loop, and the note is the
+// instruction a caller actually acts on (the tool description is far away by
+// then). Saying the job is still running also has to be unambiguous, or a caller
+// reads "not done" as "failed" and re-sends the same prompt, paying for the work
+// twice. The shutdown note does not say to wait now, since the server is going
+// away.
+const (
+	noteWaitCap = "wait cap reached; this is not a failure, the job is still running. " +
+		"Call agy_wait with this job_id to block until it finishes, or agy_status to check it now. " +
+		"Do not re-send the prompt."
+	noteShutdown = "server shutting down; this is not a failure, the job is still running. " +
+		"Call agy_wait with this job_id once the server is back to block until it finishes, or agy_status to check it. " +
+		"Do not re-send the prompt."
+)
+
 // awaitJob blocks until the job is terminal or the deadline passes, emitting
 // once-per-second MCP progress notifications when the client supplied a
 // progress token. It is the wait phase shared by agy_run_sync and agy_wait,
 // so their semantics cannot drift. On a wait-cap overrun the returned output
-// carries the standard still-running note, which names agy_wait before
-// agy_status. A terminal outcome is recorded as collected (see markCollected).
-func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manager, jobID string, deadline time.Time) (runSyncOutput, error) {
+// carries the still-running note noteWaitCap. When shutdown closes, the wait
+// ends early with the same still-running result carrying noteShutdown; a nil
+// shutdown never closes. A terminal outcome is recorded as collected (see
+// markCollected), and wins over a shutdown that has already begun: the job's
+// status is read before the shutdown is observed.
+func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manager, jobID string, deadline time.Time, shutdown <-chan struct{}) (runSyncOutput, error) {
+	waitCtx, cancelWait := context.WithCancelCause(ctx)
+	defer cancelWait(nil)
+	select {
+	case <-shutdown:
+		cancelWait(errServerShutdown)
+	default:
+		go func() {
+			select {
+			case <-shutdown:
+				cancelWait(errServerShutdown)
+			case <-waitCtx.Done():
+			}
+		}()
+	}
 	token := req.Params.GetProgressToken()
 	// Notify once per elapsed second, not per poll tick: the message has
 	// whole-second granularity, so finer cadence is pure stream noise.
@@ -62,13 +99,14 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 		})
 		ncancel()
 	}
-	st, terminal, err := mgr.WaitTerminal(ctx, jobID, deadline, onTick)
+	st, terminal, err := mgr.WaitTerminal(waitCtx, jobID, deadline, onTick)
 	if err != nil {
-		// Classify by error identity, not context state: ctx can already be
-		// Done() in the same poll tick as an unrelated Status() read failure,
-		// so checking ctx.Err() != nil alone would mislabel that failure as a
-		// cancellation. Only report cancellation when WaitTerminal's error is
-		// actually the context error.
+		// Classify by error identity, not context state: a context can already be
+		// Done() in the same poll tick as an unrelated Status() read failure, so
+		// checking ctx.Err() != nil alone would mislabel that failure as a
+		// cancellation or a shutdown. Only report either when WaitTerminal's error
+		// is actually the context error. The client's cancellation is checked
+		// first, since it also cancels waitCtx.
 		if cerr := ctx.Err(); cerr != nil && errors.Is(err, cerr) {
 			// The client gave up on the call; the job stays alive under its
 			// detached supervisor. Carry the job id in the error so a client
@@ -78,21 +116,21 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 			// (MEASURED against go-sdk 1.9.0).
 			return runSyncOutput{}, fmt.Errorf("wait cancelled; job %s is still running, wait for it with agy_wait or check it with agy_status: %w", jobID, err)
 		}
-		return runSyncOutput{}, fmt.Errorf("job %s status read failed: %w", jobID, err)
+		if werr := waitCtx.Err(); werr == nil || !errors.Is(err, werr) || !errors.Is(context.Cause(waitCtx), errServerShutdown) {
+			return runSyncOutput{}, fmt.Errorf("job %s status read failed: %w", jobID, err)
+		}
 	}
+	// Only the shutdown cancellation reaches here with an error.
+	shuttingDown := err != nil
 	out := runSyncOutput{JobID: jobID, statusOutput: toStatusOutput(st)}
 	out.Quota = quotaFor(mgr)
-	if terminal {
+	switch {
+	case terminal:
 		markCollected(mgr, jobID)
-	} else {
-		// Name agy_wait first: one blocking call is cheaper than an agy_status poll
-		// loop, and the note is the instruction a caller actually acts on at overrun
-		// (the tool description is far away by then). Saying the job is still running
-		// also has to be unambiguous, or a caller reads "not done" as "failed" and
-		// re-sends the same prompt, paying for the work twice.
-		out.Note = "wait cap reached; this is not a failure, the job is still running. " +
-			"Call agy_wait with this job_id to block until it finishes, or agy_status to check it now. " +
-			"Do not re-send the prompt."
+	case shuttingDown:
+		out.Note = noteShutdown
+	default:
+		out.Note = noteWaitCap
 	}
 	return out, nil
 }

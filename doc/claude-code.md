@@ -31,7 +31,7 @@ Three settings have to match your installation:
 
 ## Behavior
 
-After every `agy_run`, the hook waits in the background, off the session's critical path, for the job to finish. It then wakes Claude with a one-line message naming the `job_id` and final state, prompting the model to call `agy_status`. An `agy_run_sync` call that returned its result inline produces no wake; one that overran its wait cap gets the same wake as `agy_run`.
+After every `agy_run`, the hook waits in the background, off the session's critical path, for the job to finish. It then wakes Claude with a one-line message naming the `job_id` and final state, prompting the model to call `agy_status`. An `agy_run_sync` call that returned its result inline produces no wake; one that returned while the job was still running (its wait cap passed, or an HTTP-mode server began shutting down) gets the same wake as `agy_run`.
 
 ### Jobs that do not wake
 

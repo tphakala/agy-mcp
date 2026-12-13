@@ -56,8 +56,8 @@ type Input struct {
 // is not an error, a failed or foreign tool call simply has no job to wait
 // for. state is the response's own job-state string when present (e.g.
 // "running", "done"), or empty; it lets a caller tell a result that was
-// still running when the tool returned (an overrun) apart from one that had
-// already settled.
+// still running when the tool returned (its wait cap passed, or the server
+// began shutting down) apart from one that had already settled.
 func Parse(r io.Reader) (jobID, toolName, state string, ok bool) {
 	in, ok := ParseInput(r)
 	return in.JobID, in.ToolName, in.State, ok

@@ -67,18 +67,6 @@ func newTestManagerCfg(t *testing.T, fake testutil.FakeAgy, adjust func(*config.
 	return manager.New(c), stateDir
 }
 
-// structMap returns a tool result's structured content as a map, failing the
-// test (rather than panicking) when the payload is not the expected shape, so a
-// response-shape regression reports cleanly instead of crashing the test.
-func structMap(t *testing.T, sc any) map[string]any {
-	t.Helper()
-	m, ok := sc.(map[string]any)
-	if !ok {
-		t.Fatalf("structured content is %T, want map[string]any: %v", sc, sc)
-	}
-	return m
-}
-
 // assertNumber checks one number in a tool result's structured content. The
 // client decodes those numbers as json.Number rather than float64 (MEASURED
 // against go-sdk 1.9.0), so want is the exact JSON literal. A mismatch prints

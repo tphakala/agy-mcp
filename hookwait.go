@@ -75,7 +75,8 @@ func hookWaitMain(args []string, stdin io.Reader, stderr io.Writer) int {
 	// tool is agy_run_sync, its recorded response state is a KNOWN terminal state
 	// (not "" and not running), AND the job is terminal on disk now. An absent or
 	// unknown payload state must fail toward waking: a "running" response means the
-	// sync call overran its wait cap and delivered no result inline (the wake is
+	// sync call returned before the job finished (its wait cap passed, or the
+	// server began shutting down) and delivered no result inline (the wake is
 	// owed no matter what the live status now says), and an empty/odd state is not
 	// proof of inline delivery either. A redundant wake is only noise; a suppressed
 	// owed wake is a lost result. agy_run never delivers inline, so it always wakes.

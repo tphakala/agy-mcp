@@ -102,24 +102,6 @@ func TestAgyWaitInvalidWait(t *testing.T) {
 	waitForDone(t, mgr, jobID, "OK", 15*time.Second)
 }
 
-// callToolErrorText extracts the human-readable error message from a failed
-// CallTool response, whichever of the two error surfaces the SDK used: a
-// transport-level err (context or protocol failure), or a tool-level error
-// result whose message lands in the first text content block.
-func callToolErrorText(err error, res *mcp.CallToolResult) string {
-	if err != nil {
-		return err.Error()
-	}
-	if res != nil {
-		for _, c := range res.Content {
-			if tc, ok := c.(*mcp.TextContent); ok {
-				return tc.Text
-			}
-		}
-	}
-	return ""
-}
-
 func TestAgyWaitOverrunReturnsNote(t *testing.T) {
 	// The sleep must comfortably outlast the 100ms wait cap even on a stalled
 	// CI runner, or the job finishes before the cap and the running assertion
