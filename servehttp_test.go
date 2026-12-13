@@ -18,7 +18,7 @@ const (
 	httpListenTimeout = 15 * time.Second // covers a coverage build's startup on a loaded runner
 	httpStopGrace     = 10 * time.Second // SIGTERM to exit; mcptools.ServeHTTP's own shutdown drain is 5s
 	httpStartAttempts = 3
-	httpServingLog    = "serving Streamable HTTP on" // main.go logs it just before ListenAndServe
+	httpServingLog    = "serving Streamable HTTP on" // main.go logs it just before ListenAndServe binds, so it does not prove the bind
 )
 
 // httpServer is the real agy-mcp binary serving Streamable HTTP on a loopback
@@ -36,8 +36,8 @@ type httpServer struct {
 // by args, under hermeticServeEnv with env appended last, and returns once the
 // server accepts connections. The port comes from listening on 127.0.0.1:0 and
 // closing the listener, so another process can take it before the child binds;
-// the child then exits naming the listen error and the start is retried on a new
-// port. The child is stopped at cleanup.
+// the child then exits naming the listen error, awaitListening reports false, and
+// the start is retried on a new port. The child is stopped at cleanup.
 func startHTTPServer(t *testing.T, args []string, env ...string) *httpServer {
 	t.Helper()
 	for attempt := 1; ; attempt++ {
@@ -85,24 +85,34 @@ func launchHTTPServer(t *testing.T, args, env []string) *httpServer {
 	return s
 }
 
-// awaitListening reports whether the child is serving: it waits for the serving
-// log line, so a foreign listener on the port cannot pass for the child, then for
-// the port to accept a connection. It returns false once the child has exited.
+// awaitListening reports whether the child is serving, and returns false once the
+// child has exited. The serving log line is written just before the bind, so a
+// dial right after it can reach another process that took the port while the
+// child's bind is failing. The child therefore counts as serving only when the
+// line is logged, no serve error is, and the port accepts a connection on two
+// consecutive polls with the child still running; a failed bind exits the child
+// well within one poll, so it takes the exit path and startHTTPServer retries.
 func (s *httpServer) awaitListening(t *testing.T) bool {
 	t.Helper()
 	dialer := &net.Dialer{Timeout: 200 * time.Millisecond} // a Windows dial to a closed port stalls rather than failing fast
 	deadline := time.Now().Add(httpListenTimeout)
+	dialed := false // the previous poll's dial succeeded
 	for time.Now().Before(deadline) {
 		select {
 		case <-s.exited:
 			return false
 		default:
 		}
-		if strings.Contains(s.stderr(t), httpServingLog) {
-			if conn, err := dialer.DialContext(t.Context(), "tcp", s.addr); err == nil {
+		out := s.stderr(t)
+		if strings.Contains(out, httpServingLog) && !strings.Contains(out, "http serve: ") {
+			conn, err := dialer.DialContext(t.Context(), "tcp", s.addr)
+			if err == nil {
 				_ = conn.Close()
-				return true
+				if dialed {
+					return true
+				}
 			}
+			dialed = err == nil
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
