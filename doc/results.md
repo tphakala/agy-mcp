@@ -17,7 +17,7 @@
 | `num_turns`, `usage` | agy's turn count and token accounting (`input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`, `total_tokens`), present once a run reports a terminal result. |
 | `step_type` | What agy is doing right now; read it as progress only while `state` is `running`. |
 | `quota` | The last quota reading per group. See [Quota](tools.md#quota). |
-| `note` | Set when the inline wait ended before the job did (the wait ran out, or an HTTP-mode server began shutting down), with how to collect it. |
+| `note` | Set when the inline wait ended before the job did (the wait ran out, or the server began shutting down), with how to collect it. |
 
 ## Partial results
 

@@ -61,18 +61,16 @@ const (
 func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manager, jobID string, deadline time.Time, shutdown <-chan struct{}) (runSyncOutput, error) {
 	waitCtx, cancelWait := context.WithCancelCause(ctx)
 	defer cancelWait(nil)
-	select {
-	case <-shutdown:
-		cancelWait(errServerShutdown)
-	default:
-		go func() {
-			select {
-			case <-shutdown:
-				cancelWait(errServerShutdown)
-			case <-waitCtx.Done():
-			}
-		}()
-	}
+	// A closed shutdown fires at once, so a call that arrives after the stop
+	// began is ended by the same watcher; a nil shutdown never fires, so the
+	// watcher then exits with the call.
+	go func() {
+		select {
+		case <-shutdown:
+			cancelWait(errServerShutdown)
+		case <-waitCtx.Done():
+		}
+	}()
 	token := req.Params.GetProgressToken()
 	// Notify once per elapsed second, not per poll tick: the message has
 	// whole-second granularity, so finer cadence is pure stream noise.

@@ -86,7 +86,7 @@ Supply one when a transport failure could leave it ambiguous whether the run sta
 
 ## Waiting, polling and cancelling
 
-`agy_wait` blocks until the job finishes or `wait` runs out; one call replaces an `agy_status` poll loop. When one bounded call is not enough, call it again with the same `job_id`: each call waits another window rather than re-running the job. The same applies to an `agy_run_sync` that outlived its inline wait, whose `job_id` stays valid. In HTTP mode a server shutdown also ends the wait early, with the same still-running result and a note; the `job_id` stays valid once the server is back. In Claude Code a hook can wake the model when a job finishes instead, see [Completion wake for Claude Code](claude-code.md).
+`agy_wait` blocks until the job finishes or `wait` runs out; one call replaces an `agy_status` poll loop. When one bounded call is not enough, call it again with the same `job_id`: each call waits another window rather than re-running the job. The same applies to an `agy_run_sync` that outlived its inline wait, whose `job_id` stays valid. A server shutdown (SIGINT or SIGTERM, in stdio or HTTP mode) also ends the wait early, with the same still-running result and a note; the `job_id` stays valid once the server is back. In Claude Code a hook can wake the model when a job finishes instead, see [Completion wake for Claude Code](claude-code.md).
 
 `agy_cancel` is asynchronous, so it usually returns `running` and the job settles to `cancelled` a moment later.
 
