@@ -1,6 +1,6 @@
 # How runs behave
 
-Every run is a job: agy-mcp starts a detached supervisor, which runs `agy -p --output-format stream-json` and writes its output to the job directory. The supervisor decodes the event stream as it arrives, and that is where the conversation id, the response text, the failure message and the token accounting all come from, so agy-mcp never has to infer any of them. A completed run's result and metadata are `fsync`'d, so they survive a client disconnect, a server restart or a crash. A run still in progress survives the server process exiting, but not a service manager stopping the server's whole process tree or control group; see [Stopping the server](setup.md#stopping-the-server). Finished jobs are kept for 24 hours by default.
+Every run is a job: agy-mcp starts a detached supervisor, which runs `agy -p --output-format stream-json` and writes its output to the job directory. The supervisor decodes the event stream as it arrives, and that is where the conversation id, the response text, the failure message and the token accounting all come from, so agy-mcp never has to infer any of them. A completed run's result and metadata are `fsync`'d, so they survive a client disconnect, a server restart or a crash. A run still in progress survives the server process exiting, but not a service manager stopping the server's whole process tree, control group or Job Object; see [Stopping the server](setup.md#stopping-the-server). Finished jobs are kept for 24 hours by default.
 
 ## A run can modify your files
 
