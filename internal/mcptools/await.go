@@ -100,6 +100,7 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 		ncancel()
 	}
 	st, terminal, err := mgr.WaitTerminal(waitCtx, jobID, deadline, onTick)
+	var shuttingDown bool
 	if err != nil {
 		// Classify by error identity, not context state: a context can already be
 		// Done() in the same poll tick as an unrelated Status() read failure, so
@@ -116,12 +117,11 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 			// (MEASURED against go-sdk 1.9.0).
 			return runSyncOutput{}, fmt.Errorf("wait cancelled; job %s is still running, wait for it with agy_wait or check it with agy_status: %w", jobID, err)
 		}
-		if werr := waitCtx.Err(); werr == nil || !errors.Is(err, werr) || !errors.Is(context.Cause(waitCtx), errServerShutdown) {
+		shuttingDown = errors.Is(err, waitCtx.Err()) && errors.Is(context.Cause(waitCtx), errServerShutdown)
+		if !shuttingDown {
 			return runSyncOutput{}, fmt.Errorf("job %s status read failed: %w", jobID, err)
 		}
 	}
-	// Only the shutdown cancellation reaches here with an error.
-	shuttingDown := err != nil
 	out := runSyncOutput{JobID: jobID, statusOutput: toStatusOutput(st)}
 	out.Quota = quotaFor(mgr)
 	switch {

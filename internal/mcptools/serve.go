@@ -126,12 +126,9 @@ func serveHTTP(ctx context.Context, ln net.Listener, drain time.Duration, newHan
 		shutCtx, c := context.WithTimeout(context.Background(), drain)
 		defer c()
 		// HTTP mode, so logging to stderr is safe (no stdio JSON-RPC stream).
-		err := srv.Shutdown(shutCtx)
-		switch {
-		case err == nil:
-		case errors.Is(err, context.DeadlineExceeded):
+		if err := srv.Shutdown(shutCtx); errors.Is(err, context.DeadlineExceeded) {
 			log.Printf("http shutdown: drain window of %s ended with connections still open (usually a client's idle event stream); they close as the server exits", drain)
-		default:
+		} else if err != nil {
 			log.Printf("http shutdown: %v", err)
 		}
 	}()

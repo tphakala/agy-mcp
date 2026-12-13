@@ -5,13 +5,12 @@ package mcptools
 import (
 	"context"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 	"github.com/tphakala/agy-mcp/v2/internal/manager"
 	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
@@ -23,15 +22,17 @@ import (
 // go-sdk client keeps its standalone event stream open, so serveHTTP also has
 // to return nil when that stream holds the drain to its deadline.
 func TestHTTPShutdownEndsBlockedWait(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{toolAgyWait, toolAgyRunSync} {
 		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
 			mgr, stateDir := newTestManager(t, testutil.FakeAgy{Stdout: "LATE OK", Exit: 0, Sleep: 6 * time.Second})
 			// Kill every job group this test started, including the agy_run_sync
 			// job whose id is only known from the response.
 			t.Cleanup(func() {
-				entries, _ := os.ReadDir(filepath.Join(stateDir, "jobs"))
-				for _, e := range entries {
-					killJobGroup(t, stateDir, e.Name())
+				ids, _ := jobstore.New(stateDir).List()
+				for _, id := range ids {
+					killJobGroup(t, stateDir, id)
 				}
 			})
 			addr, cancel, served := startServeHTTP(t, 3*time.Second, func(s <-chan struct{}) http.Handler {
@@ -59,7 +60,6 @@ func TestHTTPShutdownEndsBlockedWait(t *testing.T) {
 					t.Fatalf("agy_run: err=%v res=%+v", err, res)
 				}
 				startedID, _ = structMap(t, res.StructuredContent)["job_id"].(string)
-				killJobGroup(t, stateDir, startedID)
 				params.Arguments = map[string]any{"job_id": startedID, "wait": "60s"}
 			}
 			params.SetProgressToken("tok-shutdown")
