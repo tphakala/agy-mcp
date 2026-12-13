@@ -1,8 +1,10 @@
 package mcptools
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tphakala/agy-mcp/v2/internal/manager"
@@ -71,5 +73,26 @@ func TestAwaitJobAfterShutdownStarted(t *testing.T) {
 			})
 			tc.check(t, mgr, jobID, res, err)
 		})
+	}
+}
+
+// TestAwaitJobCancelledCallLeavesJobUncollected pins issue #254: a call whose
+// context is already cancelled when it reads a terminal job still returns the
+// outcome, for a session that reads the response, but does not record the
+// collected marker, since the response may never reach the client and the marker
+// would suppress the completion wake that is then its only notice.
+func TestAwaitJobCancelledCallLeavesJobUncollected(t *testing.T) {
+	mgr, id := stageTerminalJob(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	out, err := awaitJob(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{}}, mgr, id, time.Now().Add(5*time.Second), nil)
+	if err != nil {
+		t.Fatalf("awaitJob: %v", err)
+	}
+	if out.State != manager.StateDone {
+		t.Fatalf("state %q, want done", out.State)
+	}
+	if mgr.Collected(id) {
+		t.Fatal("a cancelled call marked the job collected")
 	}
 }

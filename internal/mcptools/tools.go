@@ -544,7 +544,7 @@ func NewServer(mgr *manager.Manager, shutdown <-chan struct{}) *mcp.Server {
 			return nil, statusOutput{}, err
 		}
 		if st.State != manager.StateRunning {
-			markCollected(mgr, in.JobID)
+			markCollected(ctx, mgr, in.JobID)
 		}
 		out := toStatusOutput(st)
 		out.Quota = quotaFor(mgr)
