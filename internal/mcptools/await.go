@@ -29,7 +29,8 @@ func parseWait(s string) (time.Duration, error) {
 }
 
 // errServerShutdown is the cause awaitJob cancels its wait with when the server
-// begins shutting down, so that cancellation can be told apart from the client's.
+// begins shutting down, so that cancellation can be told apart from the client's
+// and answered with the still-running result instead of an error (issue #255).
 var errServerShutdown = errors.New("server shutting down")
 
 // The notes on a still-running result. Both name agy_wait before agy_status:
@@ -53,8 +54,8 @@ const (
 // progress token. It is the wait phase shared by agy_run_sync and agy_wait,
 // so their semantics cannot drift. On a wait-cap overrun the returned output
 // carries the still-running note noteWaitCap. When shutdown closes, the wait
-// ends early with the same still-running result carrying noteShutdown; a nil
-// shutdown never closes. A terminal outcome is recorded as collected (see
+// ends early with the same still-running result carrying noteShutdown (issue
+// #255); a nil shutdown never closes. A terminal outcome is recorded as collected (see
 // markCollected), and wins over a shutdown that has already begun: the job's
 // status is read before the shutdown is observed.
 func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manager, jobID string, deadline time.Time, shutdown <-chan struct{}) (runSyncOutput, error) {
