@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -65,18 +66,6 @@ func newTestManagerCfg(t *testing.T, fake testutil.FakeAgy, adjust func(*config.
 		ConversationCacheFile: cachePath}
 	adjust(&c)
 	return manager.New(c), stateDir
-}
-
-// structMap returns a tool result's structured content as a map, failing the
-// test (rather than panicking) when the payload is not the expected shape, so a
-// response-shape regression reports cleanly instead of crashing the test.
-func structMap(t *testing.T, sc any) map[string]any {
-	t.Helper()
-	m, ok := sc.(map[string]any)
-	if !ok {
-		t.Fatalf("structured content is %T, want map[string]any: %v", sc, sc)
-	}
-	return m
 }
 
 // assertNumber checks one number in a tool result's structured content. The
@@ -190,8 +179,8 @@ func TestAgyRunSyncOverrunReturnsJobID(t *testing.T) {
 	if jobID == "" {
 		t.Fatal("empty job id")
 	}
-	if note, _ := sc["note"].(string); note == "" {
-		t.Fatal("expected an overrun note")
+	if note, _ := sc["note"].(string); !strings.Contains(note, "wait cap reached") {
+		t.Fatalf("note = %q, want the wait-cap note", note)
 	}
 
 	// The overrun must not have cancelled the job: it finishes on its own.
@@ -412,8 +401,8 @@ func TestAgyRunSyncDoesNotPayTheConversationIDBudget(t *testing.T) {
 	if sc["state"] != manager.StateRunning {
 		t.Fatalf("state = %v, want running: the 100ms cap must expire on a 20s run", sc["state"])
 	}
-	if note, _ := sc["note"].(string); note == "" {
-		t.Fatal("expected an overrun note alongside the running state")
+	if note, _ := sc["note"].(string); !strings.Contains(note, "wait cap reached") {
+		t.Fatalf("note = %q, want the wait-cap note alongside the running state", note)
 	}
 }
 

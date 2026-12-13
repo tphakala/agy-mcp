@@ -18,7 +18,7 @@ type waitInput struct {
 // finishes (bounded), streaming progress notifications when the client asked
 // for them. It shares agy_run_sync's wait phase, so one agy_wait call
 // replaces an agy_status poll loop.
-func registerWait(s *mcp.Server, mgr *manager.Manager) {
+func registerWait(s *mcp.Server, mgr *manager.Manager, shutdown <-chan struct{}) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        toolAgyWait,
 		Title:       "Wait for an agy job",
@@ -40,7 +40,7 @@ func registerWait(s *mcp.Server, mgr *manager.Manager) {
 		// "status read failed" path already fails a typo'd id fast. The pre-check only
 		// duplicated a potentially large out-file read on every wait against a
 		// terminal job.
-		out, err := awaitJob(ctx, req, mgr, in.JobID, time.Now().Add(wait))
+		out, err := awaitJob(ctx, req, mgr, in.JobID, time.Now().Add(wait), shutdown)
 		if err != nil {
 			return nil, runSyncOutput{}, err
 		}

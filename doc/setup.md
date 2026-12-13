@@ -143,3 +143,5 @@ It only accepts a loopback bind address (`localhost`, `127.0.0.1` or `::1`). A n
 - **Origin/CSRF protection (always on).** A state-changing cross-origin browser request (one carrying a cross-site `Sec-Fetch-Site` or a mismatched `Origin`) is rejected with `403`. Normal non-browser MCP clients (Claude Code, Cursor, the go-sdk client) send no `Origin` header and are unaffected.
 
 When a token is set it is checked first, so a request without valid credentials gets `401` before the Host and Origin checks.
+
+On SIGINT or SIGTERM the server stops accepting connections. `agy_wait` and `agy_run_sync` calls blocked at that moment return at once with `state: running` and a note; the server does not cancel the job, so collect it with `agy_wait` once the server is back. Other in-flight calls get up to 5s to finish before the process exits. A client that holds an idle event stream (the go-sdk client does by default) keeps that window open, so a stop usually takes the full 5s.

@@ -102,24 +102,6 @@ func TestAgyWaitInvalidWait(t *testing.T) {
 	waitForDone(t, mgr, jobID, "OK", 15*time.Second)
 }
 
-// callToolErrorText extracts the human-readable error message from a failed
-// CallTool response, whichever of the two error surfaces the SDK used: a
-// transport-level err (context or protocol failure), or a tool-level error
-// result whose message lands in the first text content block.
-func callToolErrorText(err error, res *mcp.CallToolResult) string {
-	if err != nil {
-		return err.Error()
-	}
-	if res != nil {
-		for _, c := range res.Content {
-			if tc, ok := c.(*mcp.TextContent); ok {
-				return tc.Text
-			}
-		}
-	}
-	return ""
-}
-
 func TestAgyWaitOverrunReturnsNote(t *testing.T) {
 	// The sleep must comfortably outlast the 100ms wait cap even on a stalled
 	// CI runner, or the job finishes before the cap and the running assertion
@@ -150,8 +132,8 @@ func TestAgyWaitOverrunReturnsNote(t *testing.T) {
 	if sc["state"] != manager.StateRunning {
 		t.Fatalf("state = %v, want running", sc["state"])
 	}
-	if note, _ := sc["note"].(string); note == "" {
-		t.Fatal("expected an overrun note")
+	if note, _ := sc["note"].(string); !strings.Contains(note, "wait cap reached") {
+		t.Fatalf("note = %q, want the wait-cap note", note)
 	}
 
 	// The overrun must not have cancelled the job: it finishes on its own.
@@ -192,4 +174,42 @@ func TestAgyWaitSendsProgress(t *testing.T) {
 	}
 
 	assertProgressToken(t, tokens, "tok-9")
+}
+
+// TestAgyWaitAfterShutdownReturnsRunning pins the case where shutdown has
+// already begun when agy_wait arrives on a job that is still running: the call
+// returns at once with the still-running result and the shutdown note instead
+// of blocking for its wait, and the job is neither collected nor cancelled.
+func TestAgyWaitAfterShutdownReturnsRunning(t *testing.T) {
+	// The job must still be running when agy_wait reads it, after connect and
+	// agy_run, even on a loaded runner; a broken pre-check then shows up as a
+	// terminal result instead of the shutdown note.
+	mgr, stateDir := newTestManager(t, testutil.FakeAgy{Stdout: "LATE OK", Exit: 0, Sleep: 5 * time.Second})
+	stopped := make(chan struct{})
+	close(stopped)
+	cs := connectServer(t, NewServer(mgr, stopped), nil)
+
+	run, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "agy_run", Arguments: map[string]any{"prompt": "review"}})
+	if err != nil || run.IsError {
+		t.Fatalf("agy_run: err=%v res=%+v", err, run)
+	}
+	jobID, _ := structMap(t, run.StructuredContent)["job_id"].(string)
+	killJobGroup(t, stateDir, jobID)
+
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{
+		Name:      "agy_wait",
+		Arguments: map[string]any{"job_id": jobID, "wait": "30s"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("agy_wait: err=%v res=%+v", err, res)
+	}
+	sc := structMap(t, res.StructuredContent)
+	note, _ := sc["note"].(string)
+	if sc["state"] != manager.StateRunning || !strings.Contains(note, "server shutting down") {
+		t.Fatalf("state %v note %q, want running with the shutdown note", sc["state"], note)
+	}
+	if mgr.Collected(jobID) {
+		t.Fatal("a still-running job was marked collected")
+	}
+	waitForDone(t, mgr, jobID, "LATE OK", 15*time.Second)
 }

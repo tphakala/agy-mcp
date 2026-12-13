@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -17,12 +18,19 @@ import (
 // ServeStdio runs the server over stdio until the client disconnects or ctx is
 // cancelled. stdout is the JSON-RPC stream; callers must keep all logging on
 // stderr.
+//
+// No shutdown signal is passed: go-sdk's Run closes the session on ctx cancel,
+// which drops any response still in flight (MEASURED against go-sdk 1.9.1), so
+// ending blocked waits early would deliver nothing.
 func ServeStdio(ctx context.Context, mgr *manager.Manager) error {
-	return NewServer(mgr).Run(ctx, &mcp.StdioTransport{})
+	return NewServer(mgr, nil).Run(ctx, &mcp.StdioTransport{})
 }
 
 // HTTPHandler returns an http.Handler that serves the agy tools over the
-// Streamable HTTP transport. The same manager backs every session.
+// Streamable HTTP transport. The same manager backs every session. stopping
+// closes when the server begins shutting down; agy_wait and agy_run_sync calls
+// blocked at that moment return the job's still-running state with a note
+// (see awaitJob). A nil stopping never closes.
 //
 // The handler is wrapped with cross-origin protection: a state-changing
 // cross-origin browser POST (signalled by Sec-Fetch-Site or a mismatched Origin)
@@ -35,14 +43,14 @@ func ServeStdio(ctx context.Context, mgr *manager.Manager) error {
 // <token> header is rejected with 401. An empty token leaves HTTP mode
 // unauthenticated (the default).
 //
-// Behind both, the go-sdk Streamable handler (v1.9.0, ServeHTTP in mcp/streamable.go:362-371)
+// Behind both, the go-sdk Streamable handler (v1.9.1, ServeHTTP in mcp/streamable.go:362-371)
 // rejects with 403 a request that arrived on a loopback address but
 // whose Host header is neither localhost nor a loopback IP (protection against
 // DNS rebinding). It is on because the handler is built with nil options, and
 // TestHTTPRejectsNonLoopbackHost pins it.
-func HTTPHandler(mgr *manager.Manager, token string) http.Handler {
+func HTTPHandler(mgr *manager.Manager, token string, stopping <-chan struct{}) http.Handler {
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-		return NewServer(mgr)
+		return NewServer(mgr, stopping)
 	}, nil)
 	return withBearerAuth(token, http.NewCrossOriginProtection().Handler(streamable))
 }
@@ -79,33 +87,56 @@ func withBearerAuth(token string, h http.Handler) http.Handler {
 	})
 }
 
-// ServeHTTP runs the Streamable HTTP server on addr until ctx is cancelled, then
-// shuts down gracefully so in-flight responses can drain. A non-empty token
-// requires Authorization: Bearer <token> on every request; an empty token leaves
-// HTTP mode unauthenticated.
+// shutdownDrain bounds how long ServeHTTP lets in-flight responses drain after
+// ctx is cancelled.
+const shutdownDrain = 5 * time.Second
+
+// ServeHTTP runs the Streamable HTTP server on addr until ctx is cancelled. It
+// then stops accepting connections, ends blocked agy_wait and agy_run_sync calls
+// with their still-running result, lets in-flight responses drain for up to 5s,
+// and returns only after that, so the caller can exit without cutting a response
+// off (issue #255). A client's open standalone event stream keeps the drain
+// running to its deadline: go-sdk v1.9.1 has no graceful way to end it, and
+// ServerSession.Close drops in-flight responses. A non-empty token requires
+// Authorization: Bearer <token> on every request; an empty token leaves HTTP
+// mode unauthenticated.
 func ServeHTTP(ctx context.Context, mgr *manager.Manager, addr, token string) error {
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           HTTPHandler(mgr, token),
-		ReadHeaderTimeout: 10 * time.Second,
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
 	}
-	// Derive a cancelable context so the shutdown goroutine cannot leak if
-	// ListenAndServe returns on its own (for example, a bind failure).
+	return serveHTTP(ctx, ln, shutdownDrain, func(stopping <-chan struct{}) http.Handler {
+		return HTTPHandler(mgr, token, stopping)
+	})
+}
+
+// serveHTTP serves the handler newHandler builds on ln until ctx is cancelled,
+// then shuts down with drain as the deadline and returns after the shutdown
+// does. newHandler receives a channel that closes when the shutdown begins.
+func serveHTTP(ctx context.Context, ln net.Listener, drain time.Duration, newHandler func(stopping <-chan struct{}) http.Handler) error {
+	// Derive a cancelable context so the shutdown goroutine runs, and the stop
+	// signal fires, even if Serve returns on its own.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	srv := &http.Server{Handler: newHandler(ctx.Done()), ReadHeaderTimeout: 10 * time.Second}
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
-		shutCtx, c := context.WithTimeout(context.Background(), 5*time.Second)
+		shutCtx, c := context.WithTimeout(context.Background(), drain)
 		defer c()
-		// HTTP mode, so logging to stderr is safe (no stdio JSON-RPC stream). A
-		// shutdown error (e.g. in-flight responses outlasting the 5s drain) is worth
-		// surfacing rather than silently dropping.
-		if err := srv.Shutdown(shutCtx); err != nil {
+		// HTTP mode, so logging to stderr is safe (no stdio JSON-RPC stream).
+		if err := srv.Shutdown(shutCtx); errors.Is(err, context.DeadlineExceeded) {
+			log.Printf("http shutdown: drain window of %s ended with connections still open (a client's idle event stream, or a call still running); they close as the server exits", drain)
+		} else if err != nil {
 			log.Printf("http shutdown: %v", err)
 		}
 	}()
-	err := srv.ListenAndServe()
-	cancel() // unblock the shutdown goroutine when ListenAndServe returns first
+	err := srv.Serve(ln)
+	cancel() // start the shutdown when Serve returns first
+	// Serve returns as soon as Shutdown closes the listener, long before the
+	// drain ends; returning then would let main exit mid-drain (issue #255).
+	<-shutdownDone
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

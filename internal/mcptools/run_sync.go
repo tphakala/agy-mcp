@@ -56,12 +56,12 @@ type runSyncInput struct {
 type runSyncOutput struct {
 	JobID string `json:"job_id" jsonschema:"handle for this run; still valid after the inline wait runs out, for agy_wait, agy_status or agy_cancel"`
 	statusOutput
-	Note string `json:"note,omitempty" jsonschema:"set when the job outlived the inline wait, explaining that it is still running and how to collect it"`
+	Note string `json:"note,omitempty" jsonschema:"set when the inline wait ended before the job did (the wait ran out, or the server began shutting down), explaining that the job is still running and how to collect it"`
 }
 
 // registerRunSync adds the agy_run_sync tool: start a job, wait inline for it
 // (bounded), streaming progress notifications when the client asked for them.
-func registerRunSync(s *mcp.Server, mgr *manager.Manager) {
+func registerRunSync(s *mcp.Server, mgr *manager.Manager, shutdown <-chan struct{}) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        toolAgyRunSync,
 		Title:       "Delegate to agy (wait inline)",
@@ -91,7 +91,7 @@ func registerRunSync(s *mcp.Server, mgr *manager.Manager) {
 		if err != nil {
 			return nil, runSyncOutput{}, err
 		}
-		out, err := awaitJob(ctx, req, mgr, job.ID, time.Now().Add(wait))
+		out, err := awaitJob(ctx, req, mgr, job.ID, time.Now().Add(wait), shutdown)
 		if err != nil {
 			return nil, runSyncOutput{}, err
 		}
