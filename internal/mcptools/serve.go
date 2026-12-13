@@ -24,8 +24,9 @@ const stdioStopGrace = time.Second
 // cancelled, and returns nil in the second case. stdout is the JSON-RPC stream;
 // callers must keep all logging on stderr. When ctx is cancelled, agy_wait and
 // agy_run_sync calls blocked at that moment return their still-running result
-// at once, and the session stays open for stdioStopGrace so those responses can
-// be written (see serveSession).
+// at once, an agy_run still waiting for its conversation id returns its job_id
+// without one, and the session stays open for stdioStopGrace so those responses
+// can be written (see serveSession).
 func ServeStdio(ctx context.Context, mgr *manager.Manager) error {
 	return serveSession(ctx, mgr, &mcp.StdioTransport{}, stdioStopGrace)
 }
@@ -60,7 +61,8 @@ func serveSession(ctx context.Context, mgr *manager.Manager, t mcp.Transport, gr
 // Streamable HTTP transport. The same manager backs every session. stopping
 // closes when the server begins shutting down; agy_wait and agy_run_sync calls
 // blocked at that moment return the job's still-running state with a note
-// (see awaitJob). A nil stopping never closes.
+// (see awaitJob), and an agy_run still waiting for its conversation id returns
+// its job_id without one. A nil stopping never closes.
 //
 // The handler is wrapped with cross-origin protection: a state-changing
 // cross-origin browser POST (signalled by Sec-Fetch-Site or a mismatched Origin)

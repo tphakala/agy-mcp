@@ -148,9 +148,9 @@ When a token is set it is checked first, so a request without valid credentials 
 
 ## Stopping the server
 
-On SIGINT or SIGTERM, `agy_wait` and `agy_run_sync` calls blocked at that moment return at once with `state: running` and a note, and the process then exits with status 0. Stopping the server does not cancel the job: collect it with `agy_wait` once the server is back.
+On SIGINT or SIGTERM, `agy_wait` and `agy_run_sync` calls blocked at that moment return at once with `state: running` and a note, an `agy_run` still waiting for agy to name its conversation returns its `job_id` at once without the `conversation_id` (`agy_status` reports it later), and the process then exits with status 0. Stopping the server does not cancel the job: collect it with `agy_wait` once the server is back.
 
-- **stdio.** The session stays open for 1s so those results can be written, then closes. A call that has not answered by then gets no response, including an `agy_run` still waiting for agy to name its conversation, whose `job_id` is then lost the same way. A client that closes the server's stdin first ends the session at once instead.
+- **stdio.** The session stays open for 1s so those results can be written, then closes. A call that has not answered by then gets no response. A client that closes the server's stdin first ends the session at once instead.
 - **HTTP.** The server stops accepting connections. Other in-flight calls get up to 5s to finish. A client that holds an idle event stream (the go-sdk client does by default) keeps that window open, so a stop usually takes the full 5s.
 
 In both modes a run started while the server is stopping may never have its `job_id` reach the client; repeating the call with the same `idempotency_key` finds it. A second SIGINT or SIGTERM ends the process at once, without waiting for in-flight calls. A SIGINT that was ignored when the server started (as for a background job of a non-interactive shell) is ignored again after the first one.

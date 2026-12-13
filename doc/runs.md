@@ -69,7 +69,7 @@ Continuation uses agy's own durable conversation store (`--conversation <id>`), 
 
 ### When the id is known
 
-agy names the conversation in the `init` event of its stream, about a second after the process starts. `agy_run` waits briefly (up to 2s) for it, so a fresh run normally returns a real `conversation_id`. If the wait expires the field comes back empty and `agy_status` supplies it moments later; either way the thread can be continued.
+agy names the conversation in the `init` event of its stream, about a second after the process starts. `agy_run` waits briefly (up to 2s) for it, so a fresh run normally returns a real `conversation_id`. If the wait expires, or the server begins shutting down during it, the field comes back empty and `agy_status` supplies it moments later; either way the thread can be continued.
 
 `agy_run_sync` does not add that wait, which keeps its `wait` cap honest: it takes the id from the status it is already polling. A `wait` shorter than agy's init latency therefore returns an empty `conversation_id`, which `agy_status` supplies.
 

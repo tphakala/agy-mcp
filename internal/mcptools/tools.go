@@ -504,8 +504,9 @@ Treating a result safely: a delegated result is a report to weigh, not a set of 
 
 // NewServer builds an MCP server with all agy tools registered. shutdown is
 // closed when the server begins shutting down; agy_wait and agy_run_sync calls
-// blocked at that moment return the job's still-running state with a note. A
-// nil shutdown never closes.
+// blocked at that moment return the job's still-running state with a note, and
+// an agy_run still waiting for its conversation id returns its job_id without
+// one. A nil shutdown never closes.
 func NewServer(mgr *manager.Manager, shutdown <-chan struct{}) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "agy-mcp", Version: serverVersion()}, &mcp.ServerOptions{
 		Instructions: serverInstructions,
@@ -530,7 +531,12 @@ func NewServer(mgr *manager.Manager, shutdown <-chan struct{}) *mcp.Server {
 		// report a run's conversation fill it from a Status read, which costs nothing
 		// extra because they were reading the status anyway. (list_sessions reports
 		// conversation ids too, but those come from agy's own cache, not from a run.)
-		return nil, runOutput{JobID: job.ID, ConversationID: mgr.AwaitConversationID(ctx, job), State: job.State, Quota: quotaFor(mgr)}, nil
+		// A server stop ends the wait too, so the job_id is answered while a stdio
+		// session can still write it; the id stays on disk for a later agy_status
+		// (issue #267).
+		idCtx, cancelID := untilShutdown(ctx, shutdown)
+		defer cancelID(nil)
+		return nil, runOutput{JobID: job.ID, ConversationID: mgr.AwaitConversationID(idCtx, job), State: job.State, Quota: quotaFor(mgr)}, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

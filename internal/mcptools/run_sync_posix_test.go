@@ -406,6 +406,46 @@ func TestAgyRunSyncDoesNotPayTheConversationIDBudget(t *testing.T) {
 	}
 }
 
+// TestAgyRunReturnsAtShutdownWithoutConversationID pins issue #267's agy_run
+// case: when the server begins shutting down while agy_run is still waiting for
+// agy to name the conversation, the call returns its job_id at once, with the
+// conversation id left empty, instead of waiting out the budget. A stdio stop
+// keeps the session open for only stdioStopGrace, so a call still waiting then
+// loses its response and the job_id with it.
+func TestAgyRunReturnsAtShutdownWithoutConversationID(t *testing.T) {
+	// Names no conversation and outlives the 30s budget, so only the shutdown
+	// can end the wait early.
+	mgr, stateDir := newTestManagerWithIDWait(t, testutil.FakeAgy{
+		Stdout: "LATE OK", Exit: 0, Sleep: 40 * time.Second, NoConversationID: true,
+	}, 30*time.Second)
+	stopping := make(chan struct{})
+	cs := connectServer(t, NewServer(mgr, stopping), nil)
+	stop := time.AfterFunc(500*time.Millisecond, func() { close(stopping) })
+	defer stop.Stop()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "agy_run",
+		Arguments: map[string]any{"prompt": "review"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("agy_run: err=%v res=%+v (a wait that ignores the shutdown runs into the 10s call timeout)", err, res)
+	}
+	sc := structMap(t, res.StructuredContent)
+	jobID, _ := sc["job_id"].(string)
+	if jobID == "" {
+		t.Fatal("empty job id")
+	}
+	killJobGroup(t, stateDir, jobID)
+	if conv, _ := sc["conversation_id"].(string); conv != "" {
+		t.Fatalf("conversation_id = %q, want empty: the fake names no conversation", conv)
+	}
+	if st, err := mgr.State(jobID); err != nil || st != manager.StateRunning {
+		t.Fatalf("job state %q (err %v), want running: the shutdown must not stop the job", st, err)
+	}
+}
+
 // The usage object is copied field by field into a separate wire struct, so a
 // transposed pair compiles and passes every test that only checks a total.
 // FakeAgy emits distinct values precisely so this can catch that.

@@ -33,6 +33,22 @@ func parseWait(s string) (time.Duration, error) {
 // and answered with the still-running result instead of an error (issue #255).
 var errServerShutdown = errors.New("server shutting down")
 
+// untilShutdown returns a copy of ctx that is also cancelled, with cause
+// errServerShutdown, when shutdown closes. A closed shutdown fires at once, so a
+// call that arrives after the stop began is ended too; a nil shutdown never
+// fires, so the watcher then exits with the call. The caller must call cancel.
+func untilShutdown(ctx context.Context, shutdown <-chan struct{}) (context.Context, context.CancelCauseFunc) {
+	waitCtx, cancel := context.WithCancelCause(ctx)
+	go func() {
+		select {
+		case <-shutdown:
+			cancel(errServerShutdown)
+		case <-waitCtx.Done():
+		}
+	}()
+	return waitCtx, cancel
+}
+
 // The notes on a still-running result. Both name agy_wait before agy_status:
 // one blocking call is cheaper than an agy_status poll loop, and the note is the
 // instruction a caller actually acts on (the tool description is far away by
@@ -60,18 +76,8 @@ const (
 // over a shutdown that has already begun: the job's status is read before the
 // shutdown is observed.
 func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manager, jobID string, deadline time.Time, shutdown <-chan struct{}) (runSyncOutput, error) {
-	waitCtx, cancelWait := context.WithCancelCause(ctx)
+	waitCtx, cancelWait := untilShutdown(ctx, shutdown)
 	defer cancelWait(nil)
-	// A closed shutdown fires at once, so a call that arrives after the stop
-	// began is ended by the same watcher; a nil shutdown never fires, so the
-	// watcher then exits with the call.
-	go func() {
-		select {
-		case <-shutdown:
-			cancelWait(errServerShutdown)
-		case <-waitCtx.Done():
-		}
-	}()
 	token := req.Params.GetProgressToken()
 	// Notify once per elapsed second, not per poll tick: the message has
 	// whole-second granularity, so finer cadence is pure stream noise.
