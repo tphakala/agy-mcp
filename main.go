@@ -136,9 +136,10 @@ func serve() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	// stop also restores the default handling of SIGINT and SIGTERM, so calling
-	// it as soon as the first signal arrives lets a second one end the process at
-	// once instead of waiting out the shutdown (issue #267).
+	// stop also restores the handling the process started with (the default for
+	// SIGTERM, and for SIGINT unless it was ignored at startup), so calling it as
+	// soon as the first signal arrives lets a second one end the process at once
+	// instead of waiting out the shutdown (issue #267).
 	context.AfterFunc(ctx, stop)
 
 	// Sweep finished jobs periodically, not just at startup, so a long-lived daemon
