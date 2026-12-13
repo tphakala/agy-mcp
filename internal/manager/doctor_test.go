@@ -3,7 +3,9 @@ package manager
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -119,10 +121,84 @@ func TestDoctorStateDirFreshInstallPasses(t *testing.T) {
 	}
 }
 
-// The FAIL branches of checkStateDir (an unwritable parent on the fresh-install
-// arm, and a stat error under a regular file on the catch-all arm) depend on Unix
+// TestDoctorStateDirNotADirectory: a state path that is a regular file FAILs and
+// names AGY_MCP_STATE_DIR as the way out. It runs on every platform, since os.Stat
+// of a regular file succeeds with IsDir false on Windows too.
+func TestDoctorStateDirNotADirectory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "state")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: file})
+	got := m.checkStateDir()
+	if got.Status != CheckFail {
+		t.Fatalf("state dir check = %v (%s), want FAIL for a regular file", got.Status, got.Detail)
+	}
+	if !strings.Contains(got.Detail, "exists but is not a directory") || !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should report the non-directory and name %s, got: %s", config.EnvStateDir, got.Detail)
+	}
+}
+
+// TestDoctorStateDirUnresolvableParent: on Windows a state dir below a regular
+// file reads as missing, so the fresh-install arm walks up, meets the file, and
+// FAILs naming AGY_MCP_STATE_DIR.
+func TestDoctorStateDirUnresolvableParent(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("on POSIX a path below a regular file fails os.Stat with ENOTDIR and reaches the cannot-stat arm (TestDoctorStateDirStatError); this arm is reachable there only through a race")
+	}
+	file := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: filepath.Join(file, "agy-mcp", "jobs")})
+	got := m.checkStateDir()
+	if got.Status != CheckFail {
+		t.Fatalf("state dir check = %v (%s), want FAIL when an ancestor is a regular file", got.Status, got.Detail)
+	}
+	if !strings.Contains(got.Detail, "cannot resolve a parent") || !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should come from the unresolvable-parent arm and name %s, got: %s", config.EnvStateDir, got.Detail)
+	}
+}
+
+// The other FAIL branches of checkStateDir (an unwritable dir or parent, and a
+// stat error under a regular file on the catch-all arm) depend on Unix
 // filesystem semantics that Windows does not share, so they live in
-// doctor_posix_test.go. The cross-platform healthy fresh-install case is above.
+// doctor_posix_test.go.
+
+// TestDoctorIsolatedRunsWarnsUnderGitWorkTree: a state dir inside a git work tree
+// is reported as a WARN naming the repository and AGY_MCP_STATE_DIR, since every
+// isolated run would be refused there (issue #250). Going through Doctor pins
+// the check's place in the report as well as its verdict.
+func TestDoctorIsolatedRunsWarnsUnderGitWorkTree(t *testing.T) {
+	repo := t.TempDir()
+	mkdirAll(t, filepath.Join(repo, ".git"))
+	state := filepath.Join(repo, "state")
+	mkdirAll(t, state)
+	noAgyOnPath(t)
+	m := newManager(t, managerOpts{stateDir: state})
+
+	got := findCheck(t, m.Doctor(t.Context()), checkIsolatedRunsName)
+	if got.Status != CheckWarn {
+		t.Fatalf("isolated runs check = %v (%s), want WARN under a git work tree", got.Status, got.Detail)
+	}
+	if !strings.Contains(got.Detail, "git work tree "+repo) || !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should name the work tree %s and %s, got: %s", repo, config.EnvStateDir, got.Detail)
+	}
+}
+
+// TestDoctorIsolatedRunsPassesOnFreshInstall: before the server has created the
+// state dir, the walk starts at its nearest existing ancestor, so a fresh install
+// outside any repository passes rather than warning that the path cannot be
+// resolved.
+func TestDoctorIsolatedRunsPassesOnFreshInstall(t *testing.T) {
+	base := t.TempDir()
+	testutil.SkipIfInGitWorkTree(t, base)
+	state := filepath.Join(base, "not-yet", "state")
+	got := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: state}).checkIsolatedRuns()
+	if got.Status != CheckPass {
+		t.Fatalf("isolated runs check = %v (%s), want PASS for a not-yet-created state dir outside any git work tree", got.Status, got.Detail)
+	}
+}
 
 // TestCheckStatusString pins the label each status renders, including the
 // out-of-range default that guards against a new CheckStatus printed as a bare

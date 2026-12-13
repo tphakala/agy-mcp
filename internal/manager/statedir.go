@@ -19,6 +19,11 @@ import (
 // user's home directory normally does. Windows access control is not expressed
 // in mode bits, so nothing is checked there.
 
+// stateDirHint ends a state-directory error that does not otherwise say how to
+// get past it. Shared by startup (EnsurePrivateStateDir, checkPrivateDir) and
+// doctor so the wording cannot drift.
+const stateDirHint = " (to use another location, set " + config.EnvStateDir + ")"
+
 // VerifyStateDir checks the state root, jobs/ and locks/ under it. A directory
 // that does not exist yet passes, so a fresh install and a read-only observer are
 // not refused; EnsurePrivateStateDir creates them before the server relies on
@@ -46,7 +51,7 @@ func EnsurePrivateStateDir(stateDir string) error {
 		filepath.Join(stateDir, locksDir),
 	} {
 		if err := jobstore.MkdirAllDurable(dir, 0o700); err != nil {
-			return fmt.Errorf("create state directory %s: %w (to use another location, set %s)", dir, err, config.EnvStateDir)
+			return fmt.Errorf("create state directory %s: %w%s", dir, err, stateDirHint)
 		}
 	}
 	return VerifyStateDir(stateDir)

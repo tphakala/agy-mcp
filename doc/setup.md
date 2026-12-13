@@ -75,6 +75,7 @@ The directories above the state directory are not checked, so point a custom `AG
 If a directory fails the check:
 
 - the server and `wait-job` exit with an error naming the directory and the fix
+- `agy_run` and `agy_run_sync` refuse to start a job, with an error naming the directory and the fix
 - `run-job` refuses to start agy
 - `hook-wait` stays silent, as it does for any state directory it cannot use
 - `agy-mcp doctor` reports the failure
@@ -119,13 +120,14 @@ Its `failure_reason` stays `agy_error`, and the OAuth URL line itself is omitted
 
 - that the agy binary resolves, meets the version floor, and is reachable and authenticated (a model listing)
 - that the state directory is writable and, on POSIX systems, private
+- whether the state directory is inside a git work tree, where [isolated runs](runs.md#isolated-true-keeps-them-out) are refused (a `WARN`, since other runs are unaffected)
 - where each effective setting came from (an environment variable or the default), without printing any secret value
 - whether the environment selects ADC sign-in in a way that does not work as intended: `USE_ADC` set without `AGY_ADC_AUTH` on, or `AGY_ADC_AUTH` on with an agy below 1.4.7 (only `1` and `true` count as on, the two spellings MEASURED against agy 1.4.8)
 - for stale jobs a prior crash left behind
 
 It never starts a job or mutates job state. It reads its own environment, so run it with the server's environment (the same unit file, container or shell).
 
-The exit code is meant for a setup script or CI: `0` when nothing is broken, `1` when a check failed, `2` on a usage error. A `WARN` line (leftover jobs the periodic GC will reap, or an ADC environment caveat) is information, not a failure, and a fresh install with no jobs passes.
+The exit code is meant for a setup script or CI: `0` when nothing is broken, `1` when a check failed, `2` on a usage error. A `WARN` line (leftover jobs the periodic GC will reap, an ADC environment caveat, or a state directory inside a git work tree) is information, not a failure, and a fresh install with no jobs passes.
 
 ## HTTP mode
 

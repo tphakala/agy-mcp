@@ -3,6 +3,7 @@ package manager
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/tphakala/agy-mcp/v2/internal/agyver"
 	"github.com/tphakala/agy-mcp/v2/internal/config"
+	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 )
 
 // Check names, shared by each check and its tests (see doctor_test.go, which
@@ -21,6 +23,7 @@ const (
 	checkAgyVersionName   = "agy version"
 	checkAgyReachableName = "agy reachable (auth)"
 	checkStateDirName     = "state dir"
+	checkIsolatedRunsName = "isolated runs"
 	checkConfigName       = "config"
 	checkJobsName         = "jobs"
 	checkADCEnvName       = "ADC sign-in env"
@@ -41,9 +44,9 @@ var adcLoadFixVersion = agyver.Version{Major: 1, Minor: 4, Patch: 7}
 
 // CheckStatus is a preflight check's verdict. Only CheckFail makes the doctor
 // command exit non-zero; CheckWarn reports something worth seeing (an ADC
-// environment caveat, or stale jobs from a prior crash) without calling the
-// install broken, so a fresh install with leftover state is not treated as a
-// failure.
+// environment caveat, stale jobs from a prior crash, or a state directory inside
+// a git work tree) without calling the install broken, so a fresh install with
+// leftover state is not treated as a failure.
 type CheckStatus int
 
 const (
@@ -113,6 +116,7 @@ func (m *Manager) Doctor(ctx context.Context) DoctorReport {
 		m.checkAgyReachable(ctx),
 		checkADCEnv(os.Getenv, agyV, agyVOK),
 		m.checkStateDir(),
+		m.checkIsolatedRuns(),
 		m.checkConfigSources(),
 		m.checkStaleJobs(),
 	}}
@@ -223,11 +227,17 @@ func (m *Manager) checkAgyReachable(ctx context.Context) CheckResult {
 // dir (a fresh install that has run no job) is healthy as long as the nearest
 // existing ancestor is a writable directory, since the server creates the state
 // dir at startup. Only a state dir that exists but is not private or cannot be
-// written, or whose parent cannot be created into, is a failure.
+// written, whose parent cannot be created into, or that is or sits below a
+// symbolic link whose target does not exist, is a failure. Every failure names
+// AGY_MCP_STATE_DIR as the way to use another location (VerifyStateDir's errors
+// already do, so they are passed through as they are).
 func (m *Manager) checkStateDir() CheckResult {
 	dir := m.cfg.StateDir
+	fail := func(detail string) CheckResult {
+		return CheckResult{checkStateDirName, CheckFail, detail + stateDirHint}
+	}
 	if dir == "" {
-		return CheckResult{checkStateDirName, CheckFail, "no state directory configured"}
+		return fail("no state directory configured")
 	}
 	info, err := os.Stat(dir)
 	switch {
@@ -236,25 +246,59 @@ func (m *Manager) checkStateDir() CheckResult {
 			return CheckResult{checkStateDirName, CheckFail, verr.Error()}
 		}
 		if perr := probeWritable(dir); perr != nil {
-			return CheckResult{checkStateDirName, CheckFail, fmt.Sprintf("%s exists but is not writable: %v", dir, perr)}
+			return fail(fmt.Sprintf("%s exists but is not writable: %v", dir, perr))
 		}
 		return CheckResult{checkStateDirName, CheckPass, "writable at " + dir}
 	case err == nil:
-		return CheckResult{checkStateDirName, CheckFail, dir + " exists but is not a directory"}
+		return fail(dir + " exists but is not a directory")
 	case os.IsNotExist(err):
+		// os.Stat reads a dangling link as missing, but the server's os.MkdirAll
+		// finds the link and fails with "file exists", so it is not a fresh install.
+		if link, ok := danglingSymlink(dir); ok {
+			return fail(link + " is a symbolic link whose target does not exist")
+		}
 		// Fresh install: the dir will be created on first use. Confirm the nearest
 		// existing ancestor is a writable directory so that creation will succeed.
 		anc, aerr := nearestExistingDir(dir)
 		if aerr != nil {
-			return CheckResult{checkStateDirName, CheckFail, fmt.Sprintf("cannot resolve a parent of %s: %v", dir, aerr)}
+			return fail(fmt.Sprintf("cannot resolve a parent of %s: %v", dir, aerr))
 		}
 		if perr := probeWritable(anc); perr != nil {
-			return CheckResult{checkStateDirName, CheckFail, fmt.Sprintf("%s does not exist and its parent %s is not writable: %v", dir, anc, perr)}
+			return fail(fmt.Sprintf("%s does not exist and its parent %s is not writable: %v", dir, anc, perr))
 		}
 		return CheckResult{checkStateDirName, CheckPass, dir + " will be created on first run (parent writable)"}
 	default:
-		return CheckResult{checkStateDirName, CheckFail, fmt.Sprintf("cannot stat %s: %v", dir, err)}
+		return fail(fmt.Sprintf("cannot stat %s: %v", dir, err))
 	}
+}
+
+// checkIsolatedRuns reports a git work tree above the state directory, where
+// prepareWorkDir refuses every isolated run, using the same walk. It starts at
+// jobs/ (an ancestor of every job directory) or, before the server has created
+// it, at its nearest existing ancestor. Only isolated runs are affected, so a
+// find or an error is a warning rather than a failure.
+func (m *Manager) checkIsolatedRuns() CheckResult {
+	dir := m.cfg.StateDir
+	cannotCheck := func(err error) CheckResult {
+		return CheckResult{checkIsolatedRunsName, CheckWarn, fmt.Sprintf("cannot check whether %s is inside a git work tree: %v", dir, err)}
+	}
+	start := filepath.Join(dir, jobstore.JobsDir)
+	if _, err := os.Stat(start); os.IsNotExist(err) {
+		anc, aerr := nearestExistingDir(start)
+		if aerr != nil {
+			return cannotCheck(aerr)
+		}
+		start = anc
+	}
+	root, found, err := gitWorkTreeAbove(start)
+	switch {
+	case err != nil:
+		return cannotCheck(err)
+	case found:
+		return CheckResult{checkIsolatedRunsName, CheckWarn, fmt.Sprintf(
+			"isolated runs will be refused: the state directory %s is inside the git work tree %s%s", dir, root, gitWorkTreeRemedy)}
+	}
+	return CheckResult{checkIsolatedRunsName, CheckPass, "no git work tree above " + dir}
 }
 
 // probeWritable proves a directory is writable by creating and removing a uniquely
@@ -268,6 +312,25 @@ func probeWritable(dir string) error {
 	name := f.Name()
 	_ = f.Close()
 	return os.Remove(name)
+}
+
+// danglingSymlink reports the first of dir and the ancestors os.Stat cannot find
+// that os.Lstat can as a symbolic link: a link whose target does not exist. dir
+// must be one os.Stat reports as missing.
+func danglingSymlink(dir string) (string, bool) {
+	for p := dir; ; {
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			return p, true
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return "", false
+		}
+		if _, err := os.Stat(parent); !os.IsNotExist(err) {
+			return "", false
+		}
+		p = parent
+	}
 }
 
 // nearestExistingDir walks up from a non-existent path to the first ancestor that

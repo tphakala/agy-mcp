@@ -150,6 +150,9 @@ func TestDoctorStateDirFreshInstallParentUnwritable(t *testing.T) {
 	if !strings.Contains(got.Detail, "not writable") {
 		t.Errorf("detail should name the unwritable parent, got: %s", got.Detail)
 	}
+	if !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should name %s as the way to use another location, got: %s", config.EnvStateDir, got.Detail)
+	}
 }
 
 // TestDoctorStateDirStatError: a state dir path whose parent is a regular file lands
@@ -175,6 +178,9 @@ func TestDoctorStateDirStatError(t *testing.T) {
 	if !strings.Contains(got.Detail, "cannot stat") {
 		t.Errorf("detail should come from the stat-error arm, got: %s", got.Detail)
 	}
+	if !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should name %s as the way to use another location, got: %s", config.EnvStateDir, got.Detail)
+	}
 }
 
 // TestDoctorStateDirRefusesGroupWritable: a state dir that group members can
@@ -192,5 +198,63 @@ func TestDoctorStateDirRefusesGroupWritable(t *testing.T) {
 	}
 	if !strings.Contains(got.Detail, "chmod 700") || !strings.Contains(got.Detail, stateDir) {
 		t.Errorf("detail should name the directory and the fix, got: %s", got.Detail)
+	}
+}
+
+// TestDoctorStateDirExistsNotWritable: an existing private state dir that this
+// user cannot write passes VerifyStateDir (mode 0500 has no group or other write
+// bit) and FAILs on the writability probe, naming AGY_MCP_STATE_DIR as the way
+// out. Skipped as root, which bypasses the mode bits.
+func TestDoctorStateDirExistsNotWritable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory write permissions, so the probe would succeed")
+	}
+	stateDir := testutil.StateDir(t)
+	mustChmod(t, stateDir, 0o500)
+	// Registered after TempDir's own cleanup, so it runs first and lets the
+	// directory be removed.
+	t.Cleanup(func() { _ = os.Chmod(stateDir, 0o700) })
+	m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: stateDir})
+	got := m.checkStateDir()
+	if got.Status != CheckFail {
+		t.Fatalf("state dir check = %v (%s), want FAIL for a state dir this user cannot write", got.Status, got.Detail)
+	}
+	if !strings.Contains(got.Detail, "exists but is not writable") || !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Errorf("detail should report the unwritable dir and name %s, got: %s", config.EnvStateDir, got.Detail)
+	}
+}
+
+// TestDoctorStateDirDanglingSymlink: a state dir that is, or sits below, a
+// symbolic link whose target does not exist FAILs, because os.Stat reads the
+// link as missing while the server's os.MkdirAll finds it and fails with "file
+// exists". Doctor would otherwise report the fresh-install PASS for a layout
+// startup refuses. Posix-only: creating a symlink on Windows needs a privilege
+// the test runner may not hold.
+func TestDoctorStateDirDanglingSymlink(t *testing.T) {
+	tests := []struct {
+		name  string
+		below string // path under the link used as the state dir, "" for the link itself
+	}{
+		{name: "state dir is the link"},
+		{name: "state dir below the link", below: filepath.Join("agy-mcp", "state")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := t.TempDir()
+			link := filepath.Join(base, "link")
+			if err := os.Symlink(filepath.Join(base, "missing-target"), link); err != nil {
+				t.Fatal(err)
+			}
+			m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: filepath.Join(link, tt.below)})
+			got := m.checkStateDir()
+			if got.Status != CheckFail {
+				t.Fatalf("state dir check = %v (%s), want FAIL for a dangling symbolic link", got.Status, got.Detail)
+			}
+			for _, want := range []string{link, "symbolic link whose target does not exist", config.EnvStateDir} {
+				if !strings.Contains(got.Detail, want) {
+					t.Errorf("detail should contain %q, got: %s", want, got.Detail)
+				}
+			}
+		})
 	}
 }
