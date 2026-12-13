@@ -224,37 +224,23 @@ func TestDoctorStateDirExistsNotWritable(t *testing.T) {
 	}
 }
 
-// TestDoctorStateDirDanglingSymlink: a state dir that is, or sits below, a
-// symbolic link whose target does not exist FAILs, because os.Stat reads the
-// link as missing while the server's os.MkdirAll finds it and fails with "file
-// exists". Doctor would otherwise report the fresh-install PASS for a layout
-// startup refuses. Posix-only: creating a symlink on Windows needs a privilege
-// the test runner may not hold.
-func TestDoctorStateDirDanglingSymlink(t *testing.T) {
-	tests := []struct {
-		name  string
-		below string // path under the link used as the state dir, "" for the link itself
-	}{
-		{name: "state dir is the link"},
-		{name: "state dir below the link", below: filepath.Join("agy-mcp", "state")},
+// TestDoctorIsolatedRunsWarnsWhenUnreadable: an ancestor of the state dir this
+// user cannot search makes the git work tree walk fail, and doctor reports that
+// it cannot check rather than passing a state dir it could not inspect. Skipped
+// as root, which bypasses the mode bits.
+func TestDoctorIsolatedRunsWarnsWhenUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory search permissions, so the walk would succeed")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			base := t.TempDir()
-			link := filepath.Join(base, "link")
-			if err := os.Symlink(filepath.Join(base, "missing-target"), link); err != nil {
-				t.Fatal(err)
-			}
-			m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: filepath.Join(link, tt.below)})
-			got := m.checkStateDir()
-			if got.Status != CheckFail {
-				t.Fatalf("state dir check = %v (%s), want FAIL for a dangling symbolic link", got.Status, got.Detail)
-			}
-			for _, want := range []string{link, "symbolic link whose target does not exist", config.EnvStateDir} {
-				if !strings.Contains(got.Detail, want) {
-					t.Errorf("detail should contain %q, got: %s", want, got.Detail)
-				}
-			}
-		})
+	locked := filepath.Join(t.TempDir(), "locked")
+	mkdirAll(t, locked)
+	mustChmod(t, locked, 0o000)
+	// Registered after TempDir's own cleanup, so it runs first and lets the
+	// directory be removed.
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	state := filepath.Join(locked, "state")
+	got := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: state}).checkIsolatedRuns()
+	if got.Status != CheckWarn || !strings.Contains(got.Detail, "cannot check") {
+		t.Fatalf("isolated runs check = %v (%s), want a cannot-check WARN when an ancestor cannot be searched", got.Status, got.Detail)
 	}
 }

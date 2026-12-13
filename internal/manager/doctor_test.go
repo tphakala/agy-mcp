@@ -160,6 +160,51 @@ func TestDoctorStateDirUnresolvableParent(t *testing.T) {
 	}
 }
 
+// TestDoctorStateDirDanglingSymlink: a state dir that is, or sits below, a
+// symbolic link whose target does not exist FAILs, because os.Stat reads the
+// link as missing while the server's os.MkdirAll finds it and fails with "file
+// exists". Doctor would otherwise report the fresh-install PASS for a layout
+// startup refuses. A symlink needs a privilege on Windows that a developer shell
+// may lack, so the test skips when one cannot be created.
+func TestDoctorStateDirDanglingSymlink(t *testing.T) {
+	tests := []struct {
+		name  string
+		below string // path under the link used as the state dir, "" for the link itself
+	}{
+		{name: "state dir is the link"},
+		{name: "state dir below the link", below: filepath.Join("agy-mcp", "state")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := t.TempDir()
+			link := filepath.Join(base, "link")
+			if err := os.Symlink(filepath.Join(base, "missing-target"), link); err != nil {
+				t.Skipf("cannot create a symlink here: %v", err)
+			}
+			m := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: filepath.Join(link, tt.below)})
+			got := m.checkStateDir()
+			if got.Status != CheckFail {
+				t.Fatalf("state dir check = %v (%s), want FAIL for a dangling symbolic link", got.Status, got.Detail)
+			}
+			for _, want := range []string{link, "symbolic link whose target does not exist", config.EnvStateDir} {
+				if !strings.Contains(got.Detail, want) {
+					t.Errorf("detail should contain %q, got: %s", want, got.Detail)
+				}
+			}
+		})
+	}
+}
+
+// TestDoctorStateDirNotConfigured: an empty state dir FAILs naming
+// AGY_MCP_STATE_DIR. It calls checkStateDir directly, since Doctor would also
+// walk for a git work tree from the package directory.
+func TestDoctorStateDirNotConfigured(t *testing.T) {
+	got := New(config.Config{AgyPath: "/nonexistent/agy"}).checkStateDir()
+	if got.Status != CheckFail || !strings.Contains(got.Detail, config.EnvStateDir) {
+		t.Fatalf("state dir check = %v (%s), want FAIL naming %s", got.Status, got.Detail, config.EnvStateDir)
+	}
+}
+
 // The other FAIL branches of checkStateDir (an unwritable dir or parent, and a
 // stat error under a regular file on the catch-all arm) depend on Unix
 // filesystem semantics that Windows does not share, so they live in
@@ -183,6 +228,30 @@ func TestDoctorIsolatedRunsWarnsUnderGitWorkTree(t *testing.T) {
 	}
 	if !strings.Contains(got.Detail, "git work tree "+repo) || !strings.Contains(got.Detail, config.EnvStateDir) {
 		t.Errorf("detail should name the work tree %s and %s, got: %s", repo, config.EnvStateDir, got.Detail)
+	}
+}
+
+// TestDoctorIsolatedRunsWarnsThroughSymlinkedStateDir: a state dir reached
+// through a link into a repository is reported, because the walk also climbs the
+// symlink-resolved form. The link's parent is outside any repository, so only
+// the resolved walk can find the root the detail must name.
+func TestDoctorIsolatedRunsWarnsThroughSymlinkedStateDir(t *testing.T) {
+	repo := t.TempDir()
+	mkdirAll(t, filepath.Join(repo, ".git"))
+	mkdirAll(t, filepath.Join(repo, "state"))
+	clean := t.TempDir()
+	testutil.SkipIfInGitWorkTree(t, clean)
+	link := filepath.Join(clean, "state")
+	if err := os.Symlink(filepath.Join(repo, "state"), link); err != nil {
+		t.Skipf("cannot create a symlink here: %v", err)
+	}
+	wantRoot, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := New(config.Config{AgyPath: "/nonexistent/agy", StateDir: link}).checkIsolatedRuns()
+	if got.Status != CheckWarn || !strings.Contains(got.Detail, "git work tree "+wantRoot) {
+		t.Fatalf("isolated runs check = %v (%s), want WARN naming the work tree %s", got.Status, got.Detail, wantRoot)
 	}
 }
 
