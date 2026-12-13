@@ -1,6 +1,7 @@
 package mcptools
 
 import (
+	"context"
 	"os"
 	"testing"
 	"time"
@@ -92,6 +93,41 @@ func TestAgyStatusMarksStagedTerminalJobCollected(t *testing.T) {
 	}
 	if !mgr.Collected(id) {
 		t.Fatal("agy_status returned a terminal outcome but did not mark the job collected")
+	}
+}
+
+// TestAgyStatusCancelledCallLeavesJobUncollected pins the agy_status side of
+// issue #254: a call whose context is already done when it reads a finished
+// job still returns the outcome but does not record the collected marker. A
+// receiving middleware hands the handler a cancelled context, which a client
+// cancel cannot do deterministically; the response is still written because
+// go-sdk replies on the connection's own context, not the handler's.
+func TestAgyStatusCancelledCallLeavesJobUncollected(t *testing.T) {
+	mgr, id := stageTerminalJob(t)
+	srv := NewServer(mgr, nil)
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/call" {
+				cctx, cancel := context.WithCancel(ctx)
+				cancel()
+				ctx = cctx
+			}
+			return next(ctx, method, req)
+		}
+	})
+	cs := connectServer(t, srv, nil)
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{
+		Name:      "agy_status",
+		Arguments: map[string]any{"job_id": id},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("agy_status: err=%v res=%+v", err, res)
+	}
+	if st := stateOf(t, res.StructuredContent); st != manager.StateDone {
+		t.Fatalf("state = %v, want done", st)
+	}
+	if mgr.Collected(id) {
+		t.Fatal("a cancelled agy_status call marked the job collected")
 	}
 }
 
