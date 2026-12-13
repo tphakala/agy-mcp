@@ -14,7 +14,7 @@ import (
 func TestListModelsIncludesStderrOnError(t *testing.T) {
 	skipIfWindows(t, "Unix-specific: WriteFakeAgy emits a bash script that is not executable on Windows; ListModels error-surfacing is covered on Linux")
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stderr: "agy: not logged in", Exit: 1})
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	_, err := m.ListModels(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "not logged in") {
@@ -30,7 +30,7 @@ func TestListModelsIncludesStderrOnError(t *testing.T) {
 func TestListModelsOmitsWhitespaceOnlyStderr(t *testing.T) {
 	skipIfWindows(t, "Unix-specific: WriteFakeAgy emits a bash script that is not executable on Windows")
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stderr: " \n\t ", Exit: 1})
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	_, err := m.ListModels(t.Context())
 	if err == nil {

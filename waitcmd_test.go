@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // The file-based wait-job tests live in this untagged file (not the posix one)
@@ -12,7 +14,7 @@ import (
 
 func TestWaitJobDoneJob(t *testing.T) {
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-done-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
@@ -28,7 +30,7 @@ func TestWaitJobDoneJob(t *testing.T) {
 
 func TestWaitJobUnknownJob(t *testing.T) {
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
 	var out, errb bytes.Buffer

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 func writeCache(t *testing.T, dir string, kv map[string]string) string {
@@ -67,7 +68,7 @@ func TestResolveLatestNotFoundOnTornCache(t *testing.T) {
 }
 
 func TestNewUsesConfiguredCacheFile(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 1,
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 1,
 		ConversationCacheFile: "/tmp/agy-test-cache.json"})
 	if m.cacheFile != "/tmp/agy-test-cache.json" {
 		t.Fatalf("cacheFile = %q, want the configured override", m.cacheFile)

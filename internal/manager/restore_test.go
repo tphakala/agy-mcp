@@ -8,6 +8,7 @@ import (
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // countingStore records how many times Load and ExitCode are called per job id,
@@ -41,7 +42,7 @@ func (c *countingStore) ExitCode(id string) (int, bool) {
 // each, which this also asserts. Terminal jobs keep the test pure (no processAlive
 // / proc dependency), so it runs on every platform.
 func TestRestoreAndCollectScansEachJobOnce(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4, JobTTL: time.Hour})
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4, JobTTL: time.Hour})
 	// An expired terminal job (GC removes it) and a recent terminal job (kept).
 	if _, err := m.store.Create(jobstore.Meta{ID: "old-done", StartedAt: time.Now().Add(-2 * time.Hour)}); err != nil {
 		t.Fatal(err)
@@ -80,7 +81,7 @@ func TestRestoreAndCollectScansEachJobOnce(t *testing.T) {
 // even for a long-expired job, while still completing its (restore) scan. A
 // terminal job needs no live supervisor, keeping this pure.
 func TestRestoreAndCollectSkipsRemovalWhenTTLDisabled(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4}) // JobTTL 0
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4}) // JobTTL 0
 	if _, err := m.store.Create(jobstore.Meta{ID: "expired-job", StartedAt: time.Now().Add(-100 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +106,7 @@ func TestRestoreAndCollectSkipsRemovalWhenTTLDisabled(t *testing.T) {
 // scan failure was only logged).
 func TestRestoreAndCollectFailsClosedOnScanError(t *testing.T) {
 	skipIfWindows(t, "Unix-specific: os.ReadDir on a regular file does not error on Windows, so the file-as-dir scan-failure technique does not apply; the fail-closed contract is covered on Linux")
-	state := t.TempDir()
+	state := testutil.StateDir(t)
 	// Make the jobs path a file so the directory scan errors (distinct from the
 	// benign "directory does not exist yet" case, which is not an error).
 	if err := os.WriteFile(filepath.Join(state, "jobs"), []byte("x"), 0o644); err != nil {

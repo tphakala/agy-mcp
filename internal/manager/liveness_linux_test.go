@@ -6,6 +6,7 @@ import (
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 func TestExpectedComm(t *testing.T) {
@@ -38,7 +39,7 @@ func TestParseStartTimeTicks(t *testing.T) {
 
 func TestProcessAliveStartTimeCheck(t *testing.T) {
 	pid, exePath := startFakeLiveSupervisor(t)
-	m := New(config.Config{SupervisorExe: exePath, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{SupervisorExe: exePath, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	actual, ok := readStartTimeTicks(pid)
 	if !ok {
@@ -65,7 +66,7 @@ func TestProcessAliveStartTimeCheck(t *testing.T) {
 	// must read as alive even when the comm does not match the supervisor name.
 	// This is the fork-to-exec window: comm is inherited from the parent (or is
 	// briefly the script interpreter's) before exec sets the final name.
-	wrongComm := New(config.Config{SupervisorExe: "/bogus/not-this-process", StateDir: t.TempDir(), MaxConcurrency: 4})
+	wrongComm := New(config.Config{SupervisorExe: "/bogus/not-this-process", StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	if !wrongComm.processAlive(match) {
 		t.Error("matching start time should be authoritative over a mismatched comm")
 	}
@@ -87,7 +88,7 @@ func TestProcessAliveEmptyBootIDFailsClosed(t *testing.T) {
 		t.Skip("boot_id unreadable in this environment; empty-vs-empty correctly falls through")
 	}
 	pid, exePath := startFakeLiveSupervisor(t)
-	m := New(config.Config{SupervisorExe: exePath, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{SupervisorExe: exePath, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	actual, ok := readStartTimeTicks(pid)
 	if !ok {
 		t.Fatalf("could not read start time for live pid %d", pid)

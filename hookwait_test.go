@@ -13,6 +13,7 @@ import (
 
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 	"github.com/tphakala/agy-mcp/v2/internal/manager"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // The file-based hook-wait tests live in this untagged file (not the posix one)
@@ -22,7 +23,7 @@ import (
 
 func TestHookWaitWakesOnDoneJob(t *testing.T) {
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
@@ -50,7 +51,7 @@ func TestHookWaitWakesOnDoneJob(t *testing.T) {
 
 func TestHookWaitQuietWhenRunSyncAlreadyTerminal(t *testing.T) {
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
@@ -72,7 +73,7 @@ func TestHookWaitQuietWhenRunSyncAlreadyTerminal(t *testing.T) {
 // regardless of what the live status now says.
 func TestHookWaitWakesOnRunSyncOverrunRace(t *testing.T) {
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
@@ -92,7 +93,7 @@ func TestHookWaitWakesOnRunSyncOverrunRace(t *testing.T) {
 // an owed wake, even though the job is already terminal on disk.
 func TestHookWaitWakesOnRunSyncMissingState(t *testing.T) {
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
@@ -109,7 +110,7 @@ func TestHookWaitWakesOnRunSyncMissingState(t *testing.T) {
 
 func TestHookWaitQuietOnNoJobID(t *testing.T) {
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
 	var errb bytes.Buffer
@@ -124,7 +125,7 @@ func TestHookWaitQuietOnNoJobID(t *testing.T) {
 
 func TestHookWaitQuietOnUnknownJob(t *testing.T) {
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
 	var errb bytes.Buffer
@@ -152,7 +153,7 @@ func shortCollectedGrace(t *testing.T, d time.Duration) {
 func TestHookWaitQuietWhenAlreadyCollected(t *testing.T) {
 	setFakeHome(t)
 	shortCollectedGrace(t, 200*time.Millisecond)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 	if err := jobstore.WriteCollectedDir(filepath.Join(stateDir, "jobs", "job-hw-1")); err != nil {
@@ -176,7 +177,7 @@ func TestHookWaitQuietWhenAlreadyCollected(t *testing.T) {
 func TestHookWaitQuietWhenMarkerLandsInGrace(t *testing.T) {
 	setFakeHome(t)
 	shortCollectedGrace(t, 5*time.Second)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 	dir := filepath.Join(stateDir, "jobs", "job-hw-1")
@@ -211,7 +212,7 @@ func stageCancelledJob(t *testing.T, stateDir, id string) string {
 func TestHookWaitQuietWhenCancelledAfterDismiss(t *testing.T) {
 	setFakeHome(t)
 	shortCollectedGrace(t, 200*time.Millisecond)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	dir := stageCancelledJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 	if err := jobstore.WriteDismissedDir(dir); err != nil {
@@ -233,7 +234,7 @@ func TestHookWaitQuietWhenCancelledAfterDismiss(t *testing.T) {
 func TestHookWaitWakesOnCancelledWithoutDismiss(t *testing.T) {
 	setFakeHome(t)
 	shortCollectedGrace(t, 50*time.Millisecond)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	stageCancelledJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
@@ -253,7 +254,7 @@ func TestHookWaitWakesOnCancelledWithoutDismiss(t *testing.T) {
 func TestHookWaitWakesWhenDismissedJobFinishedOnItsOwn(t *testing.T) {
 	setFakeHome(t)
 	shortCollectedGrace(t, 50*time.Millisecond)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 	if err := jobstore.WriteDismissedDir(filepath.Join(stateDir, "jobs", "job-hw-1")); err != nil {
@@ -275,7 +276,7 @@ func TestHookWaitWakesWhenDismissedJobFinishedOnItsOwn(t *testing.T) {
 // hookWaitMain takes the interrupted-wake path.
 func TestWaitSuppressedStopsWhenContextIsCancelled(t *testing.T) {
 	setFakeHome(t)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 	mgr, err := resolveWaitManager()
@@ -303,7 +304,7 @@ func TestWaitSuppressedStopsWhenContextIsCancelled(t *testing.T) {
 func TestHookWaitNamesSubagentOwner(t *testing.T) {
 	setFakeHome(t)
 	shortCollectedGrace(t, 50*time.Millisecond)
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	writeTerminalJob(t, stateDir, "job-hw-1")
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 

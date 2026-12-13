@@ -167,7 +167,7 @@ func TestRestoreGateReleasesKeyWhenSupervisorExits(t *testing.T) {
 // RestoreGate must fail closed: if the on-disk jobs cannot be scanned, it returns
 // an error so startup can refuse rather than serve with an unrestored gate.
 func TestRestoreGateFailsClosedOnScanError(t *testing.T) {
-	state := t.TempDir()
+	state := testutil.StateDir(t)
 	// Make the jobs path a file so the directory scan errors (distinct from the
 	// benign "directory does not exist yet" case, which is not an error).
 	if err := os.WriteFile(filepath.Join(state, "jobs"), []byte("x"), 0o644); err != nil {

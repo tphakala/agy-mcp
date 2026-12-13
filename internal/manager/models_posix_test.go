@@ -74,7 +74,7 @@ func TestListModelsToleratesWaitDelay(t *testing.T) {
 	agy := writeProbeScript(t, "models", body)
 	reapPidFile(t, pidFile)
 
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	got, err := m.ListModels(t.Context())
 	if err != nil {
 		t.Fatalf("ListModels: %v; a descendant holding the pipe must not fail the listing", err)
@@ -108,7 +108,7 @@ func assertListingNamesCancellation(t *testing.T, sub string, list func(context.
 		time.Sleep(150 * time.Millisecond)
 		cancel()
 	}()
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	err := list(ctx, m)
 	if err == nil {
 		t.Fatalf("agy %s must fail when the caller cancels", sub)
@@ -132,7 +132,7 @@ func TestListModelsNamesCancellation(t *testing.T) {
 // plain line before it stays, so the cause is still visible.
 func TestProbeErrorsRedactAgyErrorLines(t *testing.T) {
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stderr: measuredAgyErrorStderr, Exit: 3})
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	for _, tc := range []struct {
 		name string
@@ -181,7 +181,7 @@ func TestProbeErrorsOmitSeparatorWhenRedactedStderrIsEmpty(t *testing.T) {
 		{"usage", "agy /usage: exit status 3", func(m *Manager) error { _, err := m.readUsage(t.Context()); return err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+			m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 			err := tc.call(m)
 			if err == nil {
 				t.Fatal("probe succeeded, want an error")
@@ -220,7 +220,7 @@ func TestProbeErrorsRedactAcrossCaptureBoundaries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stderr: tc.stderr, Exit: 3})
-			m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+			m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 			_, err := m.ListModels(t.Context())
 			if err == nil {
 				t.Fatal("probe succeeded, want an error")
@@ -246,7 +246,7 @@ func TestProbeErrorsRedactAcrossCaptureBoundaries(t *testing.T) {
 // from it (issue #209).
 func TestProbeErrorDoesNotUnwrapToRawStderr(t *testing.T) {
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stderr: measuredAgyErrorStderr, Exit: 3})
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	_, err := m.ListModels(t.Context())
 	ee, ok := errors.AsType[*exec.ExitError](err)
@@ -274,7 +274,7 @@ func TestProbeErrorDoesNotUnwrapToRawStderr(t *testing.T) {
 // and readUsage (issue #228).
 func TestProbeErrorsOmitSignInURL(t *testing.T) {
 	agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{Stderr: signInURLStderr, Exit: 1})
-	m := New(config.Config{AgyPath: agy, StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{AgyPath: agy, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	for _, tc := range []struct {
 		name string

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 var testThresholds = quotaThresholds{Low: 0.25, Critical: 0.05}
@@ -269,7 +270,7 @@ func TestQuotaDecisionTransitions(t *testing.T) {
 // returned pointer-backed fake.
 func quotaTestManager(t *testing.T, interval time.Duration, stub func(context.Context) ([]byte, error)) (*Manager, *atomic.Int64) {
 	t.Helper()
-	m := New(config.Config{StateDir: t.TempDir(), UsageInterval: interval, QuotaLow: 0.25, QuotaCritical: 0.05})
+	m := New(config.Config{StateDir: testutil.StateDir(t), UsageInterval: interval, QuotaLow: 0.25, QuotaCritical: 0.05})
 	base := time.Date(2026, 10, 4, 10, 0, 0, 0, time.UTC)
 	var offset atomic.Int64 // nanoseconds past base
 	m.now = func() time.Time { return base.Add(time.Duration(offset.Load())) }

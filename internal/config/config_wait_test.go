@@ -2,6 +2,8 @@ package config
 
 import (
 	"testing"
+
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // TestResolveWaitNeedsNoAgy: ResolveWait must succeed with no agy anywhere on
@@ -21,7 +23,7 @@ func TestResolveWaitNeedsNoAgy(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // empty dir: no agy
 	// An absolute state override so the post-absolutization value is stable on
 	// every platform (a POSIX-absolute literal is relative on Windows).
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	t.Setenv("AGY_MCP_STATE_DIR", stateDir)
 
 	c, err := ResolveWait()

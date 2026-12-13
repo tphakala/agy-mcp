@@ -9,6 +9,7 @@ import (
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 func TestReadStartTimeTicksSelfAndBogus(t *testing.T) {
@@ -28,7 +29,7 @@ func TestReadBootIDSentinel(t *testing.T) {
 }
 
 func TestProcessAliveDarwin(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 
 	cmd := exec.Command("sleep", "30")
 	if err := cmd.Start(); err != nil {

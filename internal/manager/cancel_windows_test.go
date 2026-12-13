@@ -7,13 +7,14 @@ import (
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // TestCancelWritesSentinelWhenAlive: on Windows the manager requests a cancel by
 // writing the sentinel file the supervisor polls for, so Cancel of a live job
 // must create it.
 func TestCancelWritesSentinelWhenAlive(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	cmd := startSleeper(t) // stands in for a live supervisor
 	ticks, ok := readStartTimeTicks(cmd.Process.Pid)
 	if !ok {
@@ -37,7 +38,7 @@ func TestCancelWritesSentinelWhenAlive(t *testing.T) {
 // Cancel is a no-op success and must not write a sentinel (there is nothing to
 // cancel; Status reports the terminal state from disk).
 func TestCancelDeadSupervisorNoOp(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir(), MaxConcurrency: 4})
+	m := New(config.Config{StateDir: testutil.StateDir(t), MaxConcurrency: 4})
 	dir, err := m.store.Create(jobstore.Meta{
 		ID: "j", PID: 999999, StartTimeTicks: 12345, BootID: readBootID(), StartedAt: time.Now(),
 	})

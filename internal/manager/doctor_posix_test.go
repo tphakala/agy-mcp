@@ -109,7 +109,7 @@ func TestDoctorStaleJobsFailsWhenStoreUnreadable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root bypasses directory read permissions, so List would succeed")
 	}
-	stateDir := t.TempDir()
+	stateDir := testutil.StateDir(t)
 	jobsDir := filepath.Join(stateDir, "jobs") // Store.List reads <stateDir>/jobs
 	if err := os.Mkdir(jobsDir, 0o000); err != nil {
 		t.Fatal(err)

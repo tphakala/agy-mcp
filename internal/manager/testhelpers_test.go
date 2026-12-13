@@ -27,9 +27,9 @@ func createJob(t *testing.T, m *Manager, id string) string {
 }
 
 // managerOpts configures newManager's config.Config beyond its sensible
-// zero-value defaults (StateDir: t.TempDir(), MaxConcurrency: 4).
+// zero-value defaults (StateDir: testutil.StateDir(t), MaxConcurrency: 4).
 type managerOpts struct {
-	stateDir       string // "" -> t.TempDir()
+	stateDir       string // "" -> testutil.StateDir(t)
 	agyPath        string
 	supervisorExe  string
 	maxConcurrency int // 0 -> 4
@@ -46,7 +46,7 @@ func newManager(t *testing.T, opts managerOpts) *Manager {
 	t.Helper()
 	stateDir := opts.stateDir
 	if stateDir == "" {
-		stateDir = t.TempDir()
+		stateDir = testutil.StateDir(t)
 	}
 	maxConcurrency := opts.maxConcurrency
 	if maxConcurrency == 0 {

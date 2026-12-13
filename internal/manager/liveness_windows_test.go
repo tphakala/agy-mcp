@@ -57,7 +57,7 @@ func TestProcessAliveLiveThenDead(t *testing.T) {
 }
 
 func TestProcessAliveRejectsCreationTimeMismatch(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir()})
+	m := New(config.Config{StateDir: testutil.StateDir(t)})
 	cmd := startSleeper(t)
 	ticks, ok := readStartTimeTicks(cmd.Process.Pid)
 	if !ok {
@@ -72,7 +72,7 @@ func TestProcessAliveRejectsCreationTimeMismatch(t *testing.T) {
 }
 
 func TestProcessAliveRejectsNonPositivePID(t *testing.T) {
-	m := New(config.Config{StateDir: t.TempDir()})
+	m := New(config.Config{StateDir: testutil.StateDir(t)})
 	if m.processAlive(jobstore.Meta{ID: "j", PID: 0}) {
 		t.Fatal("processAlive must be false for a non-positive PID")
 	}
@@ -84,13 +84,13 @@ func TestProcessAliveRejectsNonPositivePID(t *testing.T) {
 func TestProcessAliveImageNameFallback(t *testing.T) {
 	cmd := startSleeper(t) // image name is ping.exe
 
-	match := New(config.Config{StateDir: t.TempDir(), SupervisorExe: "ping.exe"})
+	match := New(config.Config{StateDir: testutil.StateDir(t), SupervisorExe: "ping.exe"})
 	meta := jobstore.Meta{ID: "j", PID: cmd.Process.Pid, StartTimeTicks: 0, BootID: readBootID()}
 	if !match.processAlive(meta) {
 		t.Fatal("processAlive must match a live process by image name when no ticks are recorded")
 	}
 
-	mismatch := New(config.Config{StateDir: t.TempDir(), SupervisorExe: "not-ping.exe"})
+	mismatch := New(config.Config{StateDir: testutil.StateDir(t), SupervisorExe: "not-ping.exe"})
 	if mismatch.processAlive(meta) {
 		t.Fatal("processAlive must reject a process whose image name differs from the supervisor exe")
 	}

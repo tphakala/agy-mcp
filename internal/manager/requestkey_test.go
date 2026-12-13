@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // TestRequestKeyCoversEveryRequestField walks StartRequest by reflection, so a
@@ -218,7 +219,7 @@ func TestFindIdempotentJobSkipsUnloadableEntries(t *testing.T) {
 			if tc.skipOnWin && runtime.GOOS == "windows" {
 				t.Skip("Windows strips a trailing dot from a directory name")
 			}
-			root := t.TempDir()
+			root := testutil.StateDir(t)
 			ttl := time.Hour
 			if tc.gcOff {
 				ttl = 0
