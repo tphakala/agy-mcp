@@ -28,9 +28,10 @@ func parseWait(s string) (time.Duration, error) {
 	return min(d, maxSyncWait()), nil
 }
 
-// errServerShutdown is the cause awaitJob cancels its wait with when the server
-// begins shutting down, so that cancellation can be told apart from the client's
-// and answered with the still-running result instead of an error (issue #255).
+// errServerShutdown is the cause untilShutdown cancels with when the server
+// begins shutting down, so that awaitJob can tell that cancellation apart from
+// the client's and answer with the still-running result instead of an error
+// (issue #255).
 var errServerShutdown = errors.New("server shutting down")
 
 // untilShutdown returns a copy of ctx that is also cancelled, with cause

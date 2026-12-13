@@ -404,10 +404,9 @@ func (m *Manager) AwaitConversationID(ctx context.Context, job Job) string {
 		case <-ctx.Done():
 			// The caller (the agy_run handler) has gone away or the server is
 			// stopping, so stop polling rather than parking it for the rest of the
-			// budget. The id is not lost: it stays
-			// on disk in the progress file, so any later agy_status on this job returns
-			// it once agy names the conversation, the same recovery an expired budget
-			// relies on.
+			// budget. The id is not lost: it stays on disk in the progress file, so
+			// any later agy_status on this job returns it once agy names the
+			// conversation, the same recovery an expired budget relies on.
 			return ""
 		case <-time.After(conversationIDPoll):
 		}
