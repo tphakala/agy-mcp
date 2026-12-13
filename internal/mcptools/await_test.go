@@ -125,7 +125,10 @@ func TestUntilShutdownWatcherExitsWithCall(t *testing.T) {
 				if tc.open {
 					shutdown = make(chan struct{})
 				}
-				ctx, cancel := untilShutdown(t.Context(), shutdown)
+				// A parent the test never cancels: the bubble cancels t.Context() before
+				// it checks for blocked goroutines, which would also release a watcher
+				// that waits on the parent instead of on its own context.
+				ctx, cancel := untilShutdown(context.WithoutCancel(t.Context()), shutdown)
 				if tc.close {
 					close(shutdown)
 				} else {
