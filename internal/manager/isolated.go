@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
@@ -24,7 +25,9 @@ import (
 // is refused together with every input that names a directory (cwd, dirs),
 // resolves one (continue_latest keys on cwd), or toggles the implicit workspace
 // (SkipProjectRules, which the tool layer sets from an explicit project_rules
-// false).
+// false). A relative json_schema path is refused too: agy reads it against the
+// run's working directory, which for an isolated run is always fresh and empty
+// (issue #249).
 func validateStartRequest(req StartRequest) error {
 	if req.ContinueLatest && req.ConversationID != "" {
 		return errors.New("conversation_id and continue_latest are mutually exclusive: pass one or the other")
@@ -41,8 +44,21 @@ func validateStartRequest(req StartRequest) error {
 		return errors.New("continue_latest cannot be combined with isolated: a fresh directory has no latest conversation; pass conversation_id")
 	case req.SkipProjectRules:
 		return errors.New("project_rules cannot be combined with isolated: an isolated run has no workspace, so there are no project rules to load or skip")
+	case relativeSchemaPath(req.JSONSchema):
+		return errors.New("a relative json_schema path cannot be combined with isolated: agy would read it from the run's fresh empty directory; pass the schema inline or as an absolute path")
 	}
 	return nil
+}
+
+// relativeSchemaPath reports whether a json_schema value names a schema file by
+// a relative path. MEASURED against agy 1.5.31 on macOS: agy reads a value whose
+// first non-blank character is "{" as inline JSON, leading spaces included, and
+// any other value as a file path relative to its working directory; a relative
+// path missing there fails the run at once ("invalid --json-schema: failed to
+// read schema file").
+func relativeSchemaPath(schema string) bool {
+	inline := strings.HasPrefix(strings.TrimSpace(schema), "{")
+	return schema != "" && !inline && !filepath.IsAbs(schema)
 }
 
 // runDir returns the directory agy runs in. A normal request runs in its own
@@ -77,9 +93,12 @@ func prepareRunDir(req StartRequest, dir string) error {
 // MEASURED against agy 1.5.18 on macOS, one run per shape: an empty directory
 // two levels below a git root loaded that repository's AGENTS.md and ran its
 // .agents/hooks.json hooks, so the work directory must have no git ancestor. An
-// empty non-git directory whose parent held an AGENTS.md did not load it (only
-// AGENTS.md was tried there, not hooks). Setting GIT_DIR and GIT_WORK_TREE for a
-// non-git directory did not make agy load the repository's rules or hooks, which
+// empty non-git directory whose parent held an AGENTS.md did not load it.
+// MEASURED against agy 1.5.31 on macOS (issue #251): SessionStart and
+// PreInvocation hooks in the .agents/hooks.json of a non-git parent or
+// grandparent did not run, while the same hooks in the directory itself did, so
+// non-git ancestors are not searched for hooks either. Setting GIT_DIR and
+// GIT_WORK_TREE for a non-git directory did not make agy load the repository's rules or hooks, which
 // is why only .git entries are looked for.
 func prepareWorkDir(dir string) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {

@@ -56,12 +56,12 @@ Which release changed this is not measured. Listing `cwd` in `dirs` makes it a w
 
 agy-mcp then runs agy in a fresh empty directory inside the job's own directory, with no `--add-dir`. The agent works from that directory and reads the repository's files by the absolute paths you name in the prompt.
 
-- `cwd`, `dirs`, `project_rules` and `continue_latest` are refused together with `isolated`.
+- `cwd`, `dirs`, `project_rules` and `continue_latest` are refused together with `isolated`, and so is a `json_schema` given as a relative path: agy reads it from the directory it runs in, which here is always empty. Pass the schema inline or by absolute path.
 - The repository's project agents are not available to the run.
 - The directory is deleted with the job (24h by default), so a continuation starts in a new empty one. Continue the conversation by `conversation_id`.
 - An empty directory inside a git work tree gets that repository's rules and hooks (MEASURED against agy 1.5.18 on macOS), so agy-mcp refuses an isolated run when its state directory is inside one. Point `AGY_MCP_STATE_DIR` outside any git work tree. `agy-mcp doctor` warns about this.
 
-MEASURED against agy 1.5.18 on macOS, one run per shape: the repository's `AGENTS.md` and `.agents/hooks.json` hooks did not load, a file in the repository read by absolute path worked, and `conversation_id` continued a conversation from a different empty directory. MEASURED against agy 1.5.16: creating a new file in the repository by absolute path from an empty directory worked (overwriting an existing file outside the workspace was not measured). Other platforms and older agy were not measured in this shape.
+MEASURED against agy 1.5.18 on macOS, one run per shape: the repository's `AGENTS.md` and `.agents/hooks.json` hooks did not load, a file in the repository read by absolute path worked, and `conversation_id` continued a conversation from a different empty directory. MEASURED against agy 1.5.16: creating a new file in the repository by absolute path from an empty directory worked (overwriting an existing file outside the workspace was not measured). MEASURED against agy 1.5.31 on macOS: `SessionStart` and `PreInvocation` hooks in the `.agents/hooks.json` of a non-git parent or grandparent of the empty directory did not run, while the same hooks in the directory itself did, and agy reads a relative `json_schema` path from the directory it runs in. Other platforms and older agy were not measured in this shape.
 
 ## Conversations
 
