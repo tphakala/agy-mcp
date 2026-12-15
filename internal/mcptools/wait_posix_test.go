@@ -140,12 +140,19 @@ func TestAgyWaitOverrunReturnsNote(t *testing.T) {
 	waitForDone(t, mgr, jobID, "LATE OK", 15*time.Second)
 }
 
+// TestAgyWaitSendsProgress also pins the notification text awaitJob builds from
+// the job's Status: it names the job and the step agy is on (the fake agy's
+// progress file reports agent_response at index 0), so a stripped Status or an
+// empty message turns it red. awaitJob is shared with agy_run_sync, which this
+// test does not drive separately.
 func TestAgyWaitSendsProgress(t *testing.T) {
-	// One second spans several 250ms poll ticks, so at least one progress
-	// notification fires while the job runs.
-	mgr, _ := newTestManager(t, testutil.FakeAgy{Stdout: "OK", Exit: 0, Sleep: 1 * time.Second})
+	// The job outlives the two-second inline wait below, so the wait's poll ticks
+	// (manager.WaitPollInterval) see it running however long the host takes to
+	// reach agy_wait, and the first tick sends a notification; killJobGroup ends
+	// the job when the test does.
+	mgr, stateDir := newTestManager(t, testutil.FakeAgy{Stdout: "OK", Exit: 0, Sleep: 30 * time.Second})
 
-	opts, tokens := progressCollector()
+	opts, tokens, messages := progressCollector()
 	cs := connect(t, mgr, opts)
 
 	runRes, err := cs.CallTool(t.Context(), &mcp.CallToolParams{
@@ -159,21 +166,39 @@ func TestAgyWaitSendsProgress(t *testing.T) {
 	if jobID == "" {
 		t.Fatal("empty job id")
 	}
+	killJobGroup(t, stateDir, jobID)
+
+	// The fake supervisor stages the step before agy runs, but the supervisor is
+	// a separate process. Wait until a status read reports it, so the first tick
+	// of agy_wait already carries the step and every notification can be held
+	// to it.
+	testutil.WaitFor(t, 5*time.Second, func() bool {
+		st, err := mgr.Status(jobID)
+		return err == nil && st.StepType != "" && st.StepIndex != nil
+	}, "job never reported a step")
 
 	params := &mcp.CallToolParams{
 		Name:      "agy_wait",
-		Arguments: map[string]any{"job_id": jobID, "wait": "30s"},
+		Arguments: map[string]any{"job_id": jobID, "wait": "2s"},
 	}
 	params.SetProgressToken("tok-9")
 	res, err := cs.CallTool(t.Context(), params)
 	if err != nil || res.IsError {
 		t.Fatalf("agy_wait: err=%v res=%+v", err, res)
 	}
-	if sc := structMap(t, res.StructuredContent); sc["state"] != manager.StateDone {
-		t.Fatalf("state = %v, want done", sc["state"])
+	if sc := structMap(t, res.StructuredContent); sc["state"] != manager.StateRunning {
+		t.Fatalf("state = %v, want running", sc["state"])
 	}
 
 	assertProgressToken(t, tokens, "tok-9")
+	// The age is a wall-clock value, so only its shape is pinned.
+	for _, msg := range messages() {
+		if !strings.HasPrefix(msg, "job "+jobID+" running (") ||
+			!strings.Contains(msg, "): agent_response, step 0, progress updated ") ||
+			!strings.HasSuffix(msg, " ago") {
+			t.Errorf("progress message = %q, want it to name job %s, step agent_response, step 0 and the progress age", msg, jobID)
+		}
+	}
 }
 
 // TestAgyWaitAfterShutdownReturnsRunning pins the case where shutdown has
