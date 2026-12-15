@@ -26,8 +26,12 @@ import (
 // the link's target, so the run would get a directory the caller never named
 // (issue #275). Both the as-written and the cleaned reading are resolved, and
 // the result is the one os.Stat agrees is the directory cwd opens as written.
-// That covers an OS whose path normalization collapses ".." lexically (Win32 is
-// documented to; NOT MEASURED here) without a platform branch.
+// That also covers an OS whose path normalization collapses ".." lexically,
+// without a platform branch. Microsoft documents that Win32 path normalization
+// removes a ".." together with the segment before it ("File path formats on
+// Windows systems", Evaluate relative components); that page does not say
+// whether this happens before a symbolic link is resolved, and it is NOT
+// MEASURED here.
 //
 // A path the OS cannot open does not fail normalization. With no ".." element
 // it keeps its cleaned absolute form, since cleaning cannot change which

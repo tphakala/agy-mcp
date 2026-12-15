@@ -105,16 +105,17 @@ func TestBuildAgyArgsProjectRules(t *testing.T) {
 	if _, err := os.Stat(caseVariant); err == nil {
 		wantCase = []string{caseVariant}
 	}
-	// "link/.." is cwd lexically, but the OS resolves it from the link's target,
-	// which is somewhere else, so it must not stand in for cwd.
+	// "link/.." is cwd lexically, but a POSIX kernel resolves it from the link's
+	// target, which is somewhere else, so it must not stand in for cwd.
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere", "target")
 	if err := os.MkdirAll(elsewhere, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	linkErr := os.Symlink(elsewhere, filepath.Join(cwd, "link"))
 	dotdot := "link" + string(filepath.Separator) + ".."
-	// "back/in/.." is not cwd lexically (it is cwd/back), but the OS resolves
-	// ".." from the link's target, cwd/inner, so it is cwd's own directory.
+	// "back/in/.." is not cwd lexically (it is cwd/back), but a POSIX kernel
+	// resolves ".." from the link's target, cwd/inner, so it is cwd's own
+	// directory.
 	if err := os.Mkdir(filepath.Join(cwd, "back"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -167,9 +168,11 @@ func TestBuildAgyArgsProjectRules(t *testing.T) {
 					t.Skipf("cannot create a symlink here: %v", linkErr)
 				}
 				if runtime.GOOS == "windows" {
-					// Win32 path normalization collapses ".." lexically before the
-					// link is resolved, so there link/.. really is cwd.
-					t.Skip("the POSIX resolution of .. after a symlink does not apply on Windows")
+					// Win32 path normalization removes a ".." with the segment
+					// before it (Microsoft, "File path formats on Windows
+					// systems"); if that happens before the link is resolved,
+					// link/.. is cwd there. Not measured on Windows here.
+					t.Skip("the POSIX resolution of .. after a symlink is not verified on Windows")
 				}
 			}
 			if slices.Contains(tc.req.Dirs, backDotdot) {
@@ -177,7 +180,8 @@ func TestBuildAgyArgsProjectRules(t *testing.T) {
 					t.Skipf("cannot create a symlink here: %v", backErr)
 				}
 				if runtime.GOOS == "windows" {
-					t.Skip("Win32 path normalization reads back/in/.. as back, so it is not cwd there")
+					// Same Win32 normalization as above: back/in/.. may read as back.
+					t.Skip("the POSIX resolution of .. after a symlink is not verified on Windows")
 				}
 			}
 			tc.req.Prompt, tc.req.Timeout = "hi", time.Minute

@@ -123,8 +123,8 @@ const gitWorkTreeRemedy = ", where agy would load that repository's rule files a
 // its symlink-resolved form, then the resolved form, since the state directory
 // may reach dir through a link that sits inside a repository. Symlinks are
 // resolved on dir as given: cleaning it first would drop a ".." after a link
-// lexically and walk a different directory than the one the OS opens (issue
-// #271). dir must exist; a relative dir is made absolute first, since a lexical
+// lexically and walk a different directory than the one a POSIX kernel opens
+// (issue #271). dir must exist; a relative dir is made absolute first, since a lexical
 // walk of a relative path stops at ".". Errors from either walk are returned,
 // not read as "no repository" (see gitAncestor). prepareWorkDir and doctor's
 // isolated runs check share it, so the two agree on what refuses an isolated
