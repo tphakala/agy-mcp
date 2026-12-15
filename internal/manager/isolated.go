@@ -134,19 +134,20 @@ func gitWorkTreeAbove(dir string) (root string, found bool, err error) {
 // absUncleaned makes dir absolute without the lexical cleaning filepath.Abs and
 // filepath.Join apply, so a ".." after a symbolic link survives for
 // filepath.EvalSymlinks to resolve. A rooted or drive-relative Windows path
-// needs its volume's working directory, so it goes through filepath.Abs.
+// (rootRelative) needs its volume's working directory, so it goes through
+// filepath.Abs and is cleaned like before.
 func absUncleaned(dir string) (string, error) {
 	if filepath.IsAbs(dir) {
 		return dir, nil
 	}
-	if filepath.VolumeName(dir) != "" || (dir != "" && os.IsPathSeparator(dir[0])) {
+	if dir != "" && rootRelative(dir) {
 		return filepath.Abs(dir)
 	}
 	wd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	return wd + string(filepath.Separator) + dir, nil
+	return joinAsWritten(wd, dir), nil
 }
 
 // sameDir reports whether a and b both exist and name the same file.
