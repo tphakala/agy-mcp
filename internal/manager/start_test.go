@@ -208,6 +208,8 @@ func TestStartJobRejectsIsolatedConflicts(t *testing.T) {
 		{"dirs", StartRequest{Dirs: []string{t.TempDir()}}, "dirs"},
 		{"continue_latest", StartRequest{ContinueLatest: true}, "continue_latest"},
 		{"project rules skipped", StartRequest{SkipProjectRules: true}, "project_rules"},
+		{"relative json_schema path", StartRequest{JSONSchema: "schema.json"}, "json_schema"},
+		{"relative json_schema path with dot-dot", StartRequest{JSONSchema: "../schema.json"}, "json_schema"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.req.Prompt, tc.req.Isolated = "hi", true
@@ -217,6 +219,30 @@ func TestStartJobRejectsIsolatedConflicts(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tc.field) || !strings.Contains(err.Error(), "isolated") {
 				t.Fatalf("error = %v, want it to name both %s and isolated", err, tc.field)
+			}
+		})
+	}
+}
+
+// TestValidateStartRequestIsolatedSchemaForms: an isolated run accepts a schema
+// agy reads without its working directory, inline (leading blanks included) or
+// by absolute path, and a non-isolated run keeps a relative path, which agy reads
+// from its cwd.
+func TestValidateStartRequestIsolatedSchemaForms(t *testing.T) {
+	abs := filepath.Join(t.TempDir(), "schema.json")
+	for _, tc := range []struct {
+		name string
+		req  StartRequest
+	}{
+		{"inline", StartRequest{Isolated: true, JSONSchema: `{"type":"object"}`}},
+		{"inline after blanks", StartRequest{Isolated: true, JSONSchema: " \n\t{\"type\":\"object\"}"}},
+		{"absolute path", StartRequest{Isolated: true, JSONSchema: abs}},
+		{"no schema", StartRequest{Isolated: true}},
+		{"relative path without isolated", StartRequest{JSONSchema: "schema.json"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateStartRequest(tc.req); err != nil {
+				t.Fatalf("validateStartRequest(%+v) = %v, want nil", tc.req, err)
 			}
 		})
 	}
