@@ -283,9 +283,14 @@ type statusOutput struct {
 	// manager.Status.Partial.
 	Partial bool `json:"partial,omitempty" jsonschema:"true when result is not the verified final answer, so treat it as incomplete. It follows from provenance: streamed fallback text is partial; a non-schema SUCCESS response is complete unless agy marked it with a finished_reason (agy 1.4.11+, its statement that the turn ended early) or non-empty denied_actions (refused tool actions under its permission policy); for a json_schema run only SUCCESS structured_output is complete (likewise unless agy marked it with a finished_reason or non-empty denied_actions), while response retained because structured_output is missing is diagnostic and partial. An authoritative result stays complete even if the process is then cancelled or killed, with two exceptions that make even an authoritative SUCCESS result partial: a clean exit (or a job recovered from agy's result after its supervisor died) whose stderr shows agy ended the run early (it killed outstanding background tasks, or its own --print-timeout expired mid-turn) or whose payload carries a finished_reason of print_timeout or non-empty denied_actions, and a timed-out run whose stderr shows agy's own --print-timeout had already expired"`
 	// NumTurns and Usage are agy's own accounting, present once the run reported
-	// a terminal result.
-	NumTurns int          `json:"num_turns,omitempty" jsonschema:"how many turns the conversation has taken, as reported by agy"`
-	Usage    *usageOutput `json:"usage,omitempty" jsonschema:"token accounting for the run, as reported by agy"`
+	// a terminal result. agy reports them for the whole conversation, so a run
+	// that continues a conversation includes the earlier turns (issue #272).
+	// MEASURED against agy 1.5.31: a 52-step run reported num_turns 1,
+	// input_tokens 282890 and total_tokens 315749; a continuation of it that only
+	// answered "OK" reported num_turns 2, input_tokens 287585 and total_tokens
+	// 320478. The other usage fields were not measured on their own.
+	NumTurns int          `json:"num_turns,omitempty" jsonschema:"how many prompts the conversation has taken, as reported by agy: a run counts as one turn however many steps it takes"`
+	Usage    *usageOutput `json:"usage,omitempty" jsonschema:"agy's token accounting for the whole conversation so far, not only this run: a run that continues a conversation (conversation_id or continue_latest) includes the earlier turns' tokens (measured for input_tokens and total_tokens)"`
 	// StepType answers "what is it doing" for a running job, which is the whole
 	// point of polling one. It reaches the wire as well as the progress
 	// notification because Claude Code never surfaces notifications to the model.
@@ -297,7 +302,7 @@ type statusOutput struct {
 // than reusing the streamjson type so the tool schema owns its own field
 // documentation.
 type usageOutput struct {
-	InputTokens     int `json:"input_tokens" jsonschema:"prompt tokens billed for this run"`
+	InputTokens     int `json:"input_tokens" jsonschema:"prompt tokens for the conversation so far, as agy reports them"`
 	OutputTokens    int `json:"output_tokens" jsonschema:"tokens generated, including thinking"`
 	ThinkingTokens  int `json:"thinking_tokens" jsonschema:"the share of output tokens spent on reasoning"`
 	CacheReadTokens int `json:"cache_read_tokens" jsonschema:"prompt tokens served from the provider's cache"`
