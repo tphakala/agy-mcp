@@ -14,7 +14,7 @@
 | `retryable`, `error_id` | agy's own verdict on the failure. See [agy's error verdict](#agys-error-verdict). |
 | `conversation_id` | Pass it back to continue the thread. |
 | `model` | The model id agy-mcp resolved for the run (the one you passed, or `AGY_MCP_DEFAULT_MODEL`, reduced to its id). Absent when no model was pinned and agy ran on its own default. |
-| `num_turns`, `usage` | agy's turn count and token accounting (`input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`, `total_tokens`), present once a run reports a terminal result. |
+| `num_turns`, `usage` | agy's turn count and token accounting (`input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`, `total_tokens`), present once a run reports a terminal result. Both cover the whole conversation so far: a run that continues a conversation reports the conversation's running total, which includes the earlier turns (measured against agy 1.5.31). |
 | `step_type` | What agy is doing right now; read it as progress only while `state` is `running`. |
 | `quota` | The last quota reading per group. See [Quota](tools.md#quota). |
 | `note` | Set when the inline wait ended before the job did (the wait ran out, or the server began shutting down), with how to collect it. |
