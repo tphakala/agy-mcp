@@ -188,24 +188,31 @@ func TestAgyRunSyncOverrunReturnsJobID(t *testing.T) {
 }
 
 // progressCollector returns client options whose progress handler records every
-// progress token received, plus a snapshot accessor. Shared by the two
-// SendsProgress tests, which differ only in which tool drives the wait.
-func progressCollector() (opts *mcp.ClientOptions, snapshot func() []any) {
+// progress token and message received, plus snapshot accessors for each. Shared
+// by the SendsProgress tests, which differ in which tool drives the wait.
+func progressCollector() (opts *mcp.ClientOptions, tokensSnapshot func() []any, messagesSnapshot func() []string) {
 	var mu sync.Mutex
 	var tokens []any
+	var messages []string
 	opts = &mcp.ClientOptions{
 		ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
 			mu.Lock()
 			tokens = append(tokens, r.Params.ProgressToken)
+			messages = append(messages, r.Params.Message)
 			mu.Unlock()
 		},
 	}
-	snapshot = func() []any {
+	tokensSnapshot = func() []any {
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Clone(tokens)
 	}
-	return opts, snapshot
+	messagesSnapshot = func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(messages)
+	}
+	return opts, tokensSnapshot, messagesSnapshot
 }
 
 // assertProgressToken waits briefly for at least one progress notification to
@@ -228,7 +235,7 @@ func TestAgyRunSyncSendsProgress(t *testing.T) {
 	// notification fires while the job runs.
 	mgr, _ := newTestManager(t, testutil.FakeAgy{Stdout: "SLOW OK", Exit: 0, Sleep: 1 * time.Second})
 
-	opts, tokens := progressCollector()
+	opts, tokens, _ := progressCollector()
 	cs := connect(t, mgr, opts)
 
 	params := &mcp.CallToolParams{

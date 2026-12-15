@@ -140,12 +140,18 @@ func TestAgyWaitOverrunReturnsNote(t *testing.T) {
 	waitForDone(t, mgr, jobID, "LATE OK", 15*time.Second)
 }
 
+// TestAgyWaitSendsProgress also pins the notification text awaitJob builds from
+// the job's Status: it names the job and the step agy is on (the fake agy's
+// progress file reports agent_response at index 0), so a stripped Status or an
+// empty message turns it red. awaitJob is shared with agy_run_sync, which this
+// test does not drive separately.
 func TestAgyWaitSendsProgress(t *testing.T) {
-	// One second spans several 250ms poll ticks, so at least one progress
-	// notification fires while the job runs.
-	mgr, _ := newTestManager(t, testutil.FakeAgy{Stdout: "OK", Exit: 0, Sleep: 1 * time.Second})
+	// Two seconds span several 250ms poll ticks, so at least one progress
+	// notification fires while the job runs, and leave room to see the step
+	// reported before the wait starts.
+	mgr, _ := newTestManager(t, testutil.FakeAgy{Stdout: "OK", Exit: 0, Sleep: 2 * time.Second})
 
-	opts, tokens := progressCollector()
+	opts, tokens, messages := progressCollector()
 	cs := connect(t, mgr, opts)
 
 	runRes, err := cs.CallTool(t.Context(), &mcp.CallToolParams{
@@ -159,6 +165,15 @@ func TestAgyWaitSendsProgress(t *testing.T) {
 	if jobID == "" {
 		t.Fatal("empty job id")
 	}
+
+	// The fake supervisor stages the step before agy runs, but the supervisor is
+	// a separate process. Wait until a status read reports it, so the first tick
+	// of agy_wait already carries the step and every notification can be held
+	// to it.
+	testutil.WaitFor(t, 5*time.Second, func() bool {
+		st, err := mgr.Status(jobID)
+		return err == nil && st.StepType != "" && st.StepIndex != nil
+	}, "job never reported a step")
 
 	params := &mcp.CallToolParams{
 		Name:      "agy_wait",
@@ -174,6 +189,14 @@ func TestAgyWaitSendsProgress(t *testing.T) {
 	}
 
 	assertProgressToken(t, tokens, "tok-9")
+	// The age is a wall-clock value, so only its shape is pinned.
+	for _, msg := range messages() {
+		if !strings.HasPrefix(msg, "job "+jobID+" running (") ||
+			!strings.Contains(msg, "): agent_response, step 0, progress updated ") ||
+			!strings.HasSuffix(msg, " ago") {
+			t.Errorf("progress message = %q, want it to name job %s, step agent_response, step 0 and the progress age", msg, jobID)
+		}
+	}
 }
 
 // TestAgyWaitAfterShutdownReturnsRunning pins the case where shutdown has
