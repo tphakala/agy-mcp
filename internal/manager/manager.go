@@ -53,11 +53,13 @@ type Manager struct {
 	idemKeys  map[string]bool // short-lived in-process idempotency claims; cross-process half lives in xlock
 
 	// verifiedAgy is the agy path whose version has been checked and accepted in
-	// this process; verifyMu guards it. Caching the path (rather than a bare
-	// bool) means a configuration that resolves to a different binary is
-	// re-checked instead of inheriting the previous verdict.
+	// this process, the stat stamp taken before that check, and the version it
+	// parsed; verifyMu guards it. A different path, or the same path with a
+	// different size or modification time, is re-checked, so a configuration that
+	// resolves to another binary, or an agy that updated itself in place, does
+	// not inherit the previous verdict.
 	verifyMu    sync.Mutex
-	verifiedAgy string
+	verifiedAgy agyCheck
 
 	// readAgyVersion is an indirection over the free function of the same name so
 	// a test can drive the version gate without a real agy on disk. Defaulted in
@@ -160,8 +162,56 @@ const versionCheckTimeout = 10 * time.Second
 // the probe open past its timeout.
 const versionKillGrace = time.Second
 
+// agyStamp is the identity of the file at the agy path as os.Stat reports it:
+// its size and modification time. ok is false when the stat failed.
+type agyStamp struct {
+	ok      bool
+	size    int64
+	modTime time.Time
+}
+
+// statAgy stamps the file at path. os.Stat follows symlinks, so a link retargeted
+// to another binary changes the stamp. A stat error yields ok=false. Two failed
+// stamps compare equal, so a verdict cached while the path could not be stat'd is
+// kept; a path that could be stat'd when cached and no longer can has a different
+// stamp, so the next call probes it again and is refused at the version check
+// when that probe fails.
+func statAgy(path string) agyStamp {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return agyStamp{}
+	}
+	return agyStamp{ok: true, size: fi.Size(), modTime: fi.ModTime()}
+}
+
+// same reports whether b is the same stamp as a. The modification times are
+// compared with Equal, not ==, which would also compare the location.
+func (a agyStamp) same(b agyStamp) bool {
+	return a.ok == b.ok && a.size == b.size && a.modTime.Equal(b.modTime)
+}
+
+// agyCheck is one accepted version verdict: the resolved agy path, the stamp of
+// the file at that path taken before the version was read, and the version that
+// passed the floor. The zero value means nothing is verified; AgyBinary never
+// returns "" without an error (internal/config/config.go AgyBinary), so the zero
+// path cannot match a resolved one.
+type agyCheck struct {
+	path    string
+	stamp   agyStamp
+	version agyver.Version
+}
+
 // agyBinaryChecked resolves the agy binary and verifies it is new enough to
-// drive, caching the verdict for the process.
+// drive, caching the verdict and the version it parsed until the binary at that
+// path changes (its size or modification time). The version is returned so
+// StartJob can record it in the job's meta (issue #274).
+//
+// The file is stat'd before the probe, not after. If the binary is replaced
+// between the stat and the probe, the entry pairs the old stamp with the new
+// version, and the next call's stat differs and re-probes, so the mismatch
+// corrects itself instead of sticking. Stat after the probe would pair the new
+// stamp with the old version and keep it. That ordering is not covered by a test:
+// pinning it needs a racing file write.
 //
 // The check is deferred to first exec rather than done in config.Resolve for
 // the same reason the PATH lookup is: initialize, tools/list and list_sessions
@@ -174,44 +224,47 @@ const versionKillGrace = time.Second
 // which is the behaviour the deferred lookup already promises. The cost of that
 // is one extra process spawn per call while agy is unusable, which is the error
 // path.
-func (m *Manager) agyBinaryChecked(ctx context.Context) (string, error) {
+func (m *Manager) agyBinaryChecked(ctx context.Context) (string, agyver.Version, error) {
 	agy, err := m.cfg.AgyBinary()
 	if err != nil {
-		return "", err
+		return "", agyver.Version{}, err
 	}
 	m.verifyMu.Lock()
 	defer m.verifyMu.Unlock()
-	if m.verifiedAgy == agy {
-		return agy, nil
+	stamp := statAgy(agy)
+	if m.verifiedAgy.path == agy && m.verifiedAgy.stamp.same(stamp) {
+		return agy, m.verifiedAgy.version, nil
 	}
 	raw, err := m.readAgyVersion(ctx, agy)
 	if err != nil {
-		return "", fmt.Errorf("determine version of agy at %s: %w", agy, err)
+		return "", agyver.Version{}, fmt.Errorf("determine version of agy at %s: %w", agy, err)
 	}
 	v, perr := agyver.Parse(raw)
 	if perr != nil {
-		return "", fmt.Errorf("parse agy version from %s (%s): %w", versionOutputForMessage(raw), agy, perr)
+		return "", agyver.Version{}, fmt.Errorf("parse agy version from %s (%s): %w", versionOutputForMessage(raw), agy, perr)
 	}
 	if !v.AtLeast(agyver.Required) {
-		return "", fmt.Errorf(
+		return "", agyver.Version{}, fmt.Errorf(
 			"agy %s or newer is required (agy-mcp drives agy through --output-format stream-json); found %s at %s",
 			agyver.Required, v, agy)
 	}
-	m.verifiedAgy = agy
-	return agy, nil
+	m.verifiedAgy = agyCheck{path: agy, stamp: stamp, version: v}
+	return agy, v, nil
 }
 
-// markAgyVerified records that the agy at path has already passed the version
-// floor in this process, so the next agyBinaryChecked returns it without a fresh
+// markAgyVerified records that the agy at path, with the stamp the caller took
+// before its own version read, has already passed the version floor in this
+// process with version v, so the next agyBinaryChecked returns it without a fresh
 // `agy --version` probe. Doctor uses it: checkAgyVersion runs the same
 // read+parse+floor check agyBinaryChecked would, so priming the cache after it
 // passes collapses the two probes one Doctor run would otherwise make into one.
-// Priming a path that a later AgyBinary resolves differently is harmless:
-// agyBinaryChecked re-probes on a cache miss.
-func (m *Manager) markAgyVerified(agy string) {
+// The stamp must be taken before the caller's probe, for the reason given on
+// agyBinaryChecked. Priming a path that a later AgyBinary resolves differently
+// is harmless: agyBinaryChecked re-probes on a cache miss.
+func (m *Manager) markAgyVerified(agy string, stamp agyStamp, v agyver.Version) {
 	m.verifyMu.Lock()
 	defer m.verifyMu.Unlock()
-	m.verifiedAgy = agy
+	m.verifiedAgy = agyCheck{path: agy, stamp: stamp, version: v}
 }
 
 // probeCmd builds the command for one of the manager's short-lived agy probes.
@@ -255,7 +308,7 @@ func readAgyVersion(ctx context.Context, agy string) (string, error) {
 		// process surfaces as *exec.ExitError, which is indistinguishable from a
 		// binary that merely exited non-zero, so swallowing it would let whatever
 		// a wedged agy happened to print be parsed as its version and cached as
-		// verified for the life of the process.
+		// verified until the binary changes.
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			if errors.Is(ctxErr, context.Canceled) {
 				// The caller gave up. Say so, rather than blaming a binary that was
@@ -719,7 +772,7 @@ func (m *Manager) StartJob(req StartRequest) (Job, error) {
 	// A retry that resolved to an existing job above needs no agy binary at all.
 	// A genuinely new run does, and still checks the binary before reserving a
 	// concurrency slot or creating a job directory.
-	agy, err := m.agyBinaryChecked(context.Background())
+	agy, agyV, err := m.agyBinaryChecked(context.Background())
 	if err != nil {
 		return Job{}, err
 	}
@@ -774,6 +827,7 @@ func (m *Manager) StartJob(req StartRequest) (Job, error) {
 	meta := jobstore.Meta{
 		ID:             id,
 		AgyPath:        agy,
+		AgyVersion:     agyV.String(),
 		Args:           args,
 		Cwd:            runDir,
 		Model:          req.Model,

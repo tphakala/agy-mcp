@@ -449,14 +449,17 @@ func TestToStartRequestValidatesEffort(t *testing.T) {
 	}
 }
 
-// TestStatusOutputModelEchoAndOmitempty: toStatusOutput echoes the resolved model
-// onto the wire (issue #138 item 2), and omits the key entirely when the model is
-// empty, so the field never becomes a required member of the generated schema
-// (cf. #138 item 8).
-func TestStatusOutputModelEchoAndOmitempty(t *testing.T) {
-	got := toStatusOutput(manager.Status{State: manager.StateDone, Model: "gemini-3.1-pro-high"})
+// TestStatusOutputEchoesModelAndAgyVersion: toStatusOutput echoes the resolved
+// model onto the wire (issue #138 item 2) and the agy version recorded at job
+// start (issue #274), and omits each key entirely when it is empty, so neither
+// field becomes a required member of the generated schema (cf. #138 item 8).
+func TestStatusOutputEchoesModelAndAgyVersion(t *testing.T) {
+	got := toStatusOutput(manager.Status{State: manager.StateDone, Model: "gemini-3.1-pro-high", AgyVersion: "1.5.31"})
 	if got.Model != "gemini-3.1-pro-high" {
 		t.Errorf("Model = %q, want it echoed from the status", got.Model)
+	}
+	if got.AgyVersion != "1.5.31" {
+		t.Errorf("AgyVersion = %q, want it echoed from the status", got.AgyVersion)
 	}
 	b, err := json.Marshal(got)
 	if err != nil {
@@ -465,12 +468,18 @@ func TestStatusOutputModelEchoAndOmitempty(t *testing.T) {
 	if !strings.Contains(string(b), `"model":"gemini-3.1-pro-high"`) {
 		t.Errorf("marshaled output missing model: %s", b)
 	}
+	if !strings.Contains(string(b), `"agy_version":"1.5.31"`) {
+		t.Errorf("marshaled output missing agy_version: %s", b)
+	}
 	b2, err := json.Marshal(toStatusOutput(manager.Status{State: manager.StateDone}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(b2), `"model"`) {
 		t.Errorf("an empty model must be omitted from the wire, got: %s", b2)
+	}
+	if strings.Contains(string(b2), `"agy_version"`) {
+		t.Errorf("an empty agy_version must be omitted from the wire, got: %s", b2)
 	}
 }
 

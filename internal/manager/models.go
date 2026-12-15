@@ -135,7 +135,7 @@ func (m *Manager) runJSONProbe(ctx context.Context, label string, args []string,
 	// Version-gated like the job path even though a listing itself does not need
 	// stream-json: an agy too old to drive is a configuration problem, and one
 	// clear message about it beats a listing from a binary that cannot run a job.
-	agy, err := m.agyBinaryChecked(ctx)
+	agy, _, err := m.agyBinaryChecked(ctx)
 	if err != nil {
 		return nil, err
 	}

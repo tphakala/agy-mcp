@@ -17,7 +17,7 @@ It also includes these earlier changes agy-mcp depends on (all per agy's changel
 
 agy 1.2.9 or newer is worth having if you run jobs in parallel. Per its changelog it fixed a conversation-database corruption risk in which checking the database file for write access could drop file locks that concurrent agy processes held on the same file. Whether parallel agy-mcp jobs actually share such a file has not been measured.
 
-The version is checked the first time a tool needs agy, and the verdict is cached for the life of the process. A binary that is too old is reported as `agy 1.1.15 or newer is required ...; found 1.1.7 at /usr/local/bin/agy`. A failed check is deliberately not cached, so upgrading agy is picked up without restarting the server.
+The version is checked the first time a tool needs agy, and the verdict is cached until the binary at that path changes (its size or modification time), so an agy that updates itself in place is checked again on the next call. Each job records the version that passed this check as `agy_version` (see [Results](results.md)). A binary that is too old is reported as `agy 1.1.15 or newer is required ...; found 1.1.7 at /usr/local/bin/agy`. A failed check is deliberately not cached, so upgrading agy is picked up without restarting the server.
 
 ### When agy is missing
 
