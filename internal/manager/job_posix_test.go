@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tphakala/agy-mcp/v2/internal/agyver"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
@@ -28,6 +27,9 @@ func TestStartJobPersistsMetaAndSpawns(t *testing.T) {
 		maxConcurrency: 4,
 		withCacheFile:  true,
 	})
+	// A version above the floor, so the assertion below can tell the version the
+	// gate parsed from the floor constant itself.
+	m.readAgyVersion = testutil.FakeVersion("1.9.4")
 
 	job, err := m.StartJob(StartRequest{Prompt: "review main.go", Model: "gemini-3.1-pro-high"})
 	if err != nil {
@@ -54,10 +56,10 @@ func TestStartJobPersistsMetaAndSpawns(t *testing.T) {
 	if !contains(meta.Args, "-p") || !contains(meta.Args, "--dangerously-skip-permissions") {
 		t.Errorf("args missing required flags: %v", meta.Args)
 	}
-	// The newManager stub reports agyver.Required, so that is the version the
-	// version gate accepted and StartJob must have persisted (issue #274).
-	if meta.AgyVersion != agyver.Required.String() {
-		t.Errorf("AgyVersion = %q, want %q", meta.AgyVersion, agyver.Required.String())
+	// The stub above is the version the gate accepted, and StartJob must have
+	// persisted exactly it (issue #274).
+	if meta.AgyVersion != "1.9.4" {
+		t.Errorf("AgyVersion = %q, want %q", meta.AgyVersion, "1.9.4")
 	}
 }
 

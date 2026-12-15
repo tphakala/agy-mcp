@@ -442,6 +442,14 @@ func TestDoctorADCEnvUsesVersionCheckVersion(t *testing.T) {
 	if n := probes.Load(); n != 1 {
 		t.Fatalf("agy --version probed %d times in one Doctor run, want 1", n)
 	}
+	// The cache doctor primed carries the version it parsed, so a job started
+	// next records that version, not a zero one (issue #274).
+	if _, v, err := m.agyBinaryChecked(t.Context()); err != nil || v.String() != "1.4.6" {
+		t.Fatalf("agyBinaryChecked after Doctor = %v, %v, want 1.4.6 from the primed cache", v, err)
+	}
+	if n := probes.Load(); n != 1 {
+		t.Fatalf("agyBinaryChecked probed again after Doctor primed the cache: %d probes, want 1", n)
+	}
 }
 
 // TestDoctorADCEnvSkipsVersionCaveatWhenVersionCheckFails: whenever the version
