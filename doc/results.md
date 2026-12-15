@@ -16,6 +16,8 @@
 | `model` | The model id agy-mcp resolved for the run (the one you passed, or `AGY_MCP_DEFAULT_MODEL`, reduced to its id). Absent when no model was pinned and agy ran on its own default. |
 | `num_turns`, `usage` | agy's turn count (one per prompt, however many steps the run takes) and token accounting (`input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`, `total_tokens`), present once a run reports a terminal result. agy reports them for the whole conversation, so a run that continues a conversation includes the earlier turns (measured for `num_turns`, `input_tokens` and `total_tokens` against agy 1.5.31). |
 | `step_type` | What agy is doing right now; read it as progress only while `state` is `running`. |
+| `step_index` | agy's index for the step the run is on, absent until agy reports its first step. It is agy's numbering, not a count. A value that changes between polls shows the run moved on; like `step_type`, read it as progress only while `state` is `running`. |
+| `progress_updated_at` | When agy-mcp last recorded a change in the run's progress (RFC3339 UTC): agy naming the conversation, or the step index or type changing. Before agy reports anything it is the time the run started. It stays the same for as long as one step lasts, so an unchanged value alone does not mean the run is stuck. Kept on a finished job. |
 | `quota` | The last quota reading per group. See [Quota](tools.md#quota). |
 | `note` | Set when the inline wait ended before the job did (the wait ran out, or the server began shutting down), with how to collect it. |
 

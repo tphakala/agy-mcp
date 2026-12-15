@@ -296,6 +296,10 @@ type statusOutput struct {
 	// notification because Claude Code never surfaces notifications to the model.
 	Quota    *quotaSummaryOutput `json:"quota,omitempty" jsonschema:"agy quota per group as the server last read it (see agy_usage). Absent when the server has no recent reading; it never waits on agy to produce one"`
 	StepType string              `json:"step_type,omitempty" jsonschema:"what agy is doing right now (for example agent_response or a tool call); a hint that lags by up to one poll. A terminal job keeps the last step it recorded rather than clearing it, so read it as live progress only while state is running"`
+	// StepIndex and ProgressUpdatedAt let a poller tell a moving run from a still
+	// one; see manager.Status.StepIndex and ProgressUpdatedAt.
+	StepIndex         *int   `json:"step_index,omitempty" jsonschema:"agy's index for the step it is on, from its event stream; absent until agy reports its first step. It is agy's numbering, not a count of steps. A value that differs from the previous poll shows the run moved on. A terminal job keeps the last index it recorded, so read it as live progress only while state is running"`
+	ProgressUpdatedAt string `json:"progress_updated_at,omitempty" jsonschema:"when agy-mcp last recorded a change in this job's progress, RFC3339 UTC: agy naming the conversation, or the step index or step type changing; before agy reports anything, when the job's supervisor started. It changes only on those events, so it stays the same for as long as one step lasts (a long tool call, or a long answer streamed as one step); an unchanged value is not on its own proof that the run is stuck. A terminal job keeps the last value recorded"`
 }
 
 // usageOutput mirrors agy's usage object on the wire. It is declared here rather
@@ -338,6 +342,10 @@ func toStatusOutput(st manager.Status) statusOutput {
 		Partial:        st.Partial,
 		NumTurns:       st.NumTurns,
 		StepType:       st.StepType,
+	}
+	out.StepIndex = st.StepIndex
+	if !st.ProgressUpdatedAt.IsZero() {
+		out.ProgressUpdatedAt = st.ProgressUpdatedAt.UTC().Format(time.RFC3339)
 	}
 	if u := st.Usage; u != nil {
 		out.Usage = &usageOutput{
