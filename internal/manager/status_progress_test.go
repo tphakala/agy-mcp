@@ -41,6 +41,15 @@ func TestStatusReportsStepProgress(t *testing.T) {
 			wantStamp: t1,
 		},
 		{
+			// step_type is omitempty, so a step can be recorded with a non-zero index
+			// and no type.
+			name:      "running at an index with no step type",
+			progress:  jobstore.Progress{StepIndex: 7, UpdatedAt: t1},
+			wantState: StateRunning,
+			wantIndex: new(7),
+			wantStamp: t1,
+		},
+		{
 			name:      "terminal keeps the last step",
 			progress:  jobstore.Progress{StepIndex: 52, StepType: "tool", UpdatedAt: t2},
 			terminal:  true,
