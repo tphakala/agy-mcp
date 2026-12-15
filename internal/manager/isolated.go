@@ -150,32 +150,6 @@ func gitWorkTreeAbove(dir string) (root string, found bool, err error) {
 	return "", false, nil
 }
 
-// absUncleaned makes dir absolute without the lexical cleaning filepath.Abs and
-// filepath.Join apply, so a ".." after a symbolic link survives for
-// filepath.EvalSymlinks to resolve. A rooted or drive-relative Windows path
-// (rootRelative) needs its volume's working directory, so it goes through
-// filepath.Abs and is cleaned like before.
-func absUncleaned(dir string) (string, error) {
-	if filepath.IsAbs(dir) {
-		return dir, nil
-	}
-	if dir != "" && rootRelative(dir) {
-		return filepath.Abs(dir)
-	}
-	wd, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	return joinAsWritten(wd, dir), nil
-}
-
-// sameDir reports whether a and b both exist and name the same file.
-func sameDir(a, b string) bool {
-	ai, errA := os.Stat(a)
-	bi, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(ai, bi)
-}
-
 // gitAncestor reports the nearest directory at or above dir that holds a .git
 // entry. A .git file counts as well as a directory, because worktrees and
 // submodules use a file. An error other than "does not exist" is returned
