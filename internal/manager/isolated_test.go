@@ -214,6 +214,38 @@ func TestGitWorkTreeAboveDotDotAfterSymlink(t *testing.T) {
 	}
 }
 
+// TestGitWorkTreeAboveThroughLinkInRepository: a directory reached through a
+// link that sits inside a repository counts as under that repository, even
+// though the link points outside it. Only the walk of the path as written finds
+// repo; the symlink-resolved path leads to base/outside, which has no
+// repository above it.
+func TestGitWorkTreeAboveThroughLinkInRepository(t *testing.T) {
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	mkdirAll(t, filepath.Join(repo, ".git"))
+	mkdirAll(t, filepath.Join(base, "outside"))
+	state := filepath.Join(repo, "state")
+	if err := os.Symlink(filepath.Join(base, "outside"), state); err != nil {
+		t.Skipf("cannot create a symbolic link here: %v", err)
+	}
+
+	root, found, err := gitWorkTreeAbove(state)
+	if err != nil || !found {
+		t.Fatalf("gitWorkTreeAbove(%s) = %q, %v, %v; want the repository that holds the link", state, root, found, err)
+	}
+	gotRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRoot, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRoot != wantRoot {
+		t.Errorf("root = %s, want %s", gotRoot, wantRoot)
+	}
+}
+
 func mkdirAll(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o700); err != nil {
