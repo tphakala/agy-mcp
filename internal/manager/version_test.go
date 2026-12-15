@@ -189,6 +189,65 @@ func TestAgyBinaryCheckedReprobesWhenBinaryChanges(t *testing.T) {
 	}
 }
 
+// TestAgyBinaryCheckedRefusesChangedBinaryAfterAcceptance: once a good verdict is
+// cached, a binary that is then replaced by one below the floor, or removed, is
+// refused on every following call, not served from the earlier verdict (issue
+// #274). The probe stub stats the path and fails when it is gone, as exec of a
+// missing binary does, because the shared stubs accept any path.
+func TestAgyBinaryCheckedRefusesChangedBinaryAfterAcceptance(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		change  func(t *testing.T, path string)
+		version string // what the probe prints once the binary has changed
+	}{
+		{"replaced below the floor", func(t *testing.T, path string) {
+			t.Helper()
+			if err := os.WriteFile(path, []byte("older stand-in"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "1.1.7"},
+		{"removed", func(t *testing.T, path string) {
+			t.Helper()
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}, agyver.Required.String()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "agy")
+			if err := os.WriteFile(path, []byte("stand-in"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			m := New(config.Config{AgyPath: path, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
+			var version atomic.Value
+			version.Store(agyver.Required.String())
+			var calls atomic.Int32
+			m.readAgyVersion = func(_ context.Context, p string) (string, error) {
+				calls.Add(1)
+				if _, err := os.Stat(p); err != nil {
+					return "", err
+				}
+				v, _ := version.Load().(string)
+				return v, nil
+			}
+
+			if _, _, err := m.agyBinaryChecked(t.Context()); err != nil {
+				t.Fatalf("precondition: the first binary must be accepted: %v", err)
+			}
+			version.Store(tc.version)
+			tc.change(t, path)
+			for i := range 2 {
+				if _, _, err := m.agyBinaryChecked(t.Context()); err == nil {
+					t.Fatalf("call %d after the change was accepted, want a refusal", i+1)
+				}
+			}
+			if n := calls.Load(); n != 3 {
+				t.Fatalf("probe ran %d times, want 3 (the accepted one, then one per refused call)", n)
+			}
+		})
+	}
+}
+
 func TestAgyBinaryCheckedReportsUnparseableOutput(t *testing.T) {
 	m, _ := versionManager(t, "who knows", nil)
 	_, _, err := m.agyBinaryChecked(t.Context())
