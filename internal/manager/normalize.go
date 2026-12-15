@@ -27,7 +27,8 @@ import (
 // (issue #275). Both the as-written and the cleaned reading are resolved, and
 // the result is the one os.Stat agrees is the directory cwd opens as written.
 // That covers an OS whose path normalization collapses ".." lexically (Win32 is
-// documented to; NOT MEASURED here) without a platform branch.
+// documented to collapse it, in Microsoft's "File path formats on Windows
+// systems"; NOT MEASURED here) without a platform branch.
 //
 // A path the OS cannot open does not fail normalization. With no ".." element
 // it keeps its cleaned absolute form, since cleaning cannot change which
