@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tphakala/agy-mcp/v2/internal/agyver"
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
@@ -52,6 +53,11 @@ func TestStartJobPersistsMetaAndSpawns(t *testing.T) {
 	}
 	if !contains(meta.Args, "-p") || !contains(meta.Args, "--dangerously-skip-permissions") {
 		t.Errorf("args missing required flags: %v", meta.Args)
+	}
+	// The newManager stub reports agyver.Required, so that is the version the
+	// version gate accepted and StartJob must have persisted (issue #274).
+	if meta.AgyVersion != agyver.Required.String() {
+		t.Errorf("AgyVersion = %q, want %q", meta.AgyVersion, agyver.Required.String())
 	}
 }
 

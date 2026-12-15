@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tphakala/agy-mcp/v2/internal/agyver"
 	"github.com/tphakala/agy-mcp/v2/internal/config"
 	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
@@ -71,7 +72,7 @@ func TestListAgentsMissingCwdFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := New(config.Config{AgyPath: exe, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
-	m.markAgyVerified(exe)
+	m.markAgyVerified(exe, statAgy(exe), agyver.Required)
 
 	_, err = m.ListAgents(t.Context(), filepath.Join(t.TempDir(), "missing"))
 	if err == nil {

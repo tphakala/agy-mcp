@@ -25,9 +25,16 @@ import (
 // necessarily arrives after Create, and the supervisor records it in
 // progress.json. Anything that needs a fresh run's conversation id must read
 // progress.json, which is why Status and conversationLive both scan it.
+//
+// AgyVersion is the version of the agy at AgyPath that passed the version floor
+// when the job was created (major.minor.patch, as agyver parsed it). It is read
+// when the job is created, not when the supervisor execs agy, so a binary
+// replaced in between is not reflected. It is empty for a job created by a build
+// that did not record it; nothing back-fills it.
 type Meta struct {
 	ID             string        `json:"id"`
 	AgyPath        string        `json:"agy_path"`
+	AgyVersion     string        `json:"agy_version,omitempty"`
 	Args           []string      `json:"args"`
 	Cwd            string        `json:"cwd"` // directory the supervisor runs agy in: the request's normalized cwd, or the job's WorkDir for an isolated run
 	Model          string        `json:"model,omitempty"`

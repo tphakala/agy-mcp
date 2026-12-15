@@ -3,10 +3,13 @@ package manager
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/tphakala/agy-mcp/v2/internal/agyver"
@@ -30,24 +33,27 @@ func versionManager(t *testing.T, raw string, err error) (*Manager, *atomic.Int3
 
 func TestAgyBinaryCheckedAcceptsSupportedVersion(t *testing.T) {
 	m, calls := versionManager(t, agyver.Required.String()+"\n", nil)
-	got, err := m.agyBinaryChecked(t.Context())
+	got, v, err := m.agyBinaryChecked(t.Context())
 	if err != nil {
 		t.Fatalf("agyBinaryChecked: %v", err)
 	}
 	if got != "/usr/bin/agy" {
 		t.Fatalf("path = %q", got)
 	}
+	if v != agyver.Required {
+		t.Fatalf("version = %v, want %v", v, agyver.Required)
+	}
 	if n := calls.Load(); n != 1 {
 		t.Fatalf("probe ran %d times, want 1", n)
 	}
 }
 
-// A verified binary is probed once per process: the whole point of caching is
-// that a tool call does not pay a process spawn every time.
+// A verified binary is probed once while it is unchanged: the whole point of
+// caching is that a tool call does not pay a process spawn every time.
 func TestAgyBinaryCheckedCachesSuccess(t *testing.T) {
 	m, calls := versionManager(t, "1.2.0", nil)
 	for range 5 {
-		if _, err := m.agyBinaryChecked(t.Context()); err != nil {
+		if _, _, err := m.agyBinaryChecked(t.Context()); err != nil {
 			t.Fatalf("agyBinaryChecked: %v", err)
 		}
 	}
@@ -58,7 +64,7 @@ func TestAgyBinaryCheckedCachesSuccess(t *testing.T) {
 
 func TestAgyBinaryCheckedRefusesOldVersion(t *testing.T) {
 	m, _ := versionManager(t, "1.1.7", nil)
-	_, err := m.agyBinaryChecked(t.Context())
+	_, _, err := m.agyBinaryChecked(t.Context())
 	if err == nil {
 		t.Fatal("an agy older than the floor must be refused")
 	}
@@ -78,7 +84,7 @@ func TestAgyBinaryCheckedRefusesOldVersion(t *testing.T) {
 // proves an ancient 1.1.7 is refused, which was true before the bump too.
 func TestAgyBinaryCheckedRefusesImmediateSubFloor(t *testing.T) {
 	m, _ := versionManager(t, "1.1.14", nil)
-	if _, err := m.agyBinaryChecked(t.Context()); err == nil {
+	if _, _, err := m.agyBinaryChecked(t.Context()); err == nil {
 		t.Fatal("agy 1.1.14 (one below the 1.1.15 floor) must be refused")
 	}
 }
@@ -96,11 +102,11 @@ func TestAgyBinaryCheckedRetriesAfterRefusal(t *testing.T) {
 		return v, nil
 	}
 
-	if _, err := m.agyBinaryChecked(t.Context()); err == nil {
+	if _, _, err := m.agyBinaryChecked(t.Context()); err == nil {
 		t.Fatal("precondition: the old version must be refused")
 	}
 	version.Store(agyver.Required.String()) // the user upgrades agy mid-session
-	if _, err := m.agyBinaryChecked(t.Context()); err != nil {
+	if _, _, err := m.agyBinaryChecked(t.Context()); err != nil {
 		t.Fatalf("an upgraded agy must be accepted without a restart: %v", err)
 	}
 	if n := calls.Load(); n != 2 {
@@ -108,9 +114,84 @@ func TestAgyBinaryCheckedRetriesAfterRefusal(t *testing.T) {
 	}
 }
 
+// TestAgyBinaryCheckedReprobesWhenBinaryChanges pins that the cache entry holds
+// the version it parsed and is keyed on the binary's identity, not only its path
+// (issue #274): a cache hit returns the cached version, and an agy replaced in
+// place (new modification time, or new size) is probed again so the new version
+// is what later jobs record.
+func TestAgyBinaryCheckedReprobesWhenBinaryChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(t *testing.T, path string, before os.FileInfo)
+	}{
+		{"modification time changes", func(t *testing.T, path string, before os.FileInfo) {
+			t.Helper()
+			if err := os.Chtimes(path, time.Time{}, before.ModTime().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"size changes", func(t *testing.T, path string, before os.FileInfo) {
+			t.Helper()
+			f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteString("more"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			// Restore the modification time so only the size differs.
+			if err := os.Chtimes(path, time.Time{}, before.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "agy")
+			if err := os.WriteFile(path, []byte("stand-in"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := New(config.Config{AgyPath: path, StateDir: testutil.StateDir(t), MaxConcurrency: 4})
+			var version atomic.Value
+			version.Store("1.5.0")
+			var calls atomic.Int32
+			m.readAgyVersion = func(context.Context, string) (string, error) {
+				calls.Add(1)
+				v, _ := version.Load().(string)
+				return v, nil
+			}
+			check := func(wantVersion string, wantProbes int32) {
+				t.Helper()
+				_, v, err := m.agyBinaryChecked(t.Context())
+				if err != nil {
+					t.Fatalf("agyBinaryChecked: %v", err)
+				}
+				if v.String() != wantVersion {
+					t.Fatalf("version = %s, want %s", v, wantVersion)
+				}
+				if n := calls.Load(); n != wantProbes {
+					t.Fatalf("probe ran %d times, want %d", n, wantProbes)
+				}
+			}
+
+			check("1.5.0", 1)
+			check("1.5.0", 1) // a cache hit still returns the version it cached
+			version.Store("1.5.1")
+			tc.mutate(t, path, before)
+			check("1.5.1", 2)
+		})
+	}
+}
+
 func TestAgyBinaryCheckedReportsUnparseableOutput(t *testing.T) {
 	m, _ := versionManager(t, "who knows", nil)
-	_, err := m.agyBinaryChecked(t.Context())
+	_, _, err := m.agyBinaryChecked(t.Context())
 	if err == nil {
 		t.Fatal("output with no version number must be an error")
 	}
@@ -121,7 +202,7 @@ func TestAgyBinaryCheckedReportsUnparseableOutput(t *testing.T) {
 
 func TestAgyBinaryCheckedReportsProbeFailure(t *testing.T) {
 	m, _ := versionManager(t, "", errors.New("permission denied"))
-	_, err := m.agyBinaryChecked(t.Context())
+	_, _, err := m.agyBinaryChecked(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Fatalf("err = %v, want the probe failure surfaced", err)
 	}
@@ -137,7 +218,7 @@ func TestAgyBinaryCheckedWithoutBinary(t *testing.T) {
 		return agyver.Required.String(), nil
 	}
 	t.Setenv("PATH", t.TempDir()) // no agy anywhere on it
-	if _, err := m.agyBinaryChecked(t.Context()); err == nil {
+	if _, _, err := m.agyBinaryChecked(t.Context()); err == nil {
 		t.Fatal("a missing agy must be an error")
 	}
 	if n := calls.Load(); n != 0 {
@@ -157,7 +238,7 @@ func TestVersionGateRedactsAgyErrorInUnparseableOutput(t *testing.T) {
 	}{
 		{"agyBinaryChecked", func(t *testing.T, m *Manager) error {
 			t.Helper()
-			_, err := m.agyBinaryChecked(t.Context())
+			_, _, err := m.agyBinaryChecked(t.Context())
 			return err
 		}},
 		{"StartJob", func(t *testing.T, m *Manager) error {
@@ -214,7 +295,7 @@ func TestVersionParseErrorNamesOutputReducedToNothing(t *testing.T) {
 		wireAgyErrorPrefix + `{"short_error":"oops"}` + "\n",
 	} {
 		m, _ := versionManager(t, raw, nil)
-		_, err := m.agyBinaryChecked(t.Context())
+		_, _, err := m.agyBinaryChecked(t.Context())
 		if err == nil {
 			t.Fatalf("output %q must be an error", raw)
 		}
@@ -238,7 +319,7 @@ func TestVersionParseErrorNamesOutputReducedToNothing(t *testing.T) {
 func TestAgyBinaryCheckedParsesUnreducedOutput(t *testing.T) {
 	raw := wireAgyErrorPrefix + "{not json\r" + agyver.Required.String() + "\n"
 	m, _ := versionManager(t, raw, nil)
-	if _, err := m.agyBinaryChecked(t.Context()); err != nil {
+	if _, _, err := m.agyBinaryChecked(t.Context()); err != nil {
 		t.Fatalf("agyBinaryChecked refused a parseable version: %v", err)
 	}
 	m, _ = versionManager(t, raw, nil)

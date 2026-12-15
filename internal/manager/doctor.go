@@ -144,6 +144,8 @@ func (m *Manager) checkAgyBinary() CheckResult {
 // follows in the same Doctor run reuses the verdict instead of spawning a second
 // `agy --version`. It primes only on the PASS branch, so a binary below the floor
 // is never marked verified and checkAgyReachable re-probes and fails the same way.
+// It primes with the stamp taken before its probe, so a binary replaced mid-doctor
+// is re-checked on the next call.
 //
 // It also returns the parsed version, and true, only on PASS, so a
 // version-dependent check never acts on a below-floor or unparsed version.
@@ -152,6 +154,7 @@ func (m *Manager) checkAgyVersion(ctx context.Context) (CheckResult, agyver.Vers
 	if err != nil {
 		return CheckResult{checkAgyVersionName, CheckFail, "cannot check: agy binary not resolved"}, agyver.Version{}, false
 	}
+	stamp := statAgy(agy)
 	ctx, cancel := context.WithTimeout(ctx, versionCheckTimeout)
 	defer cancel()
 	raw, err := m.readAgyVersion(ctx, agy)
@@ -165,7 +168,7 @@ func (m *Manager) checkAgyVersion(ctx context.Context) (CheckResult, agyver.Vers
 	if !v.AtLeast(agyver.Required) {
 		return CheckResult{checkAgyVersionName, CheckFail, fmt.Sprintf("%s is below the required %s; upgrade agy", v, agyver.Required)}, agyver.Version{}, false
 	}
-	m.markAgyVerified(agy)
+	m.markAgyVerified(agy, stamp, v)
 	return CheckResult{checkAgyVersionName, CheckPass, fmt.Sprintf("%s (>= required %s)", v, agyver.Required)}, v, true
 }
 

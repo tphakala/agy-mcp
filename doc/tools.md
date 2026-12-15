@@ -17,9 +17,9 @@ Every parameter and result field also carries its own description in the tool sc
 ## Signatures
 
 - `agy_run(prompt, model?, effort?, mode?, agent?, sandbox?, dirs?, project_rules?, isolated?, conversation_id?, continue_latest?, cwd?, timeout?, json_schema?, idempotency_key?, priority?)` -> `{ job_id, conversation_id?, state, quota? }`
-- `agy_run_sync(prompt, model?, effort?, mode?, agent?, sandbox?, dirs?, project_rules?, isolated?, conversation_id?, continue_latest?, cwd?, timeout?, json_schema?, idempotency_key?, priority?, wait?)` -> `{ job_id, state, elapsed, result?, error?, failure_reason?, recovery?, retryable?, error_id?, conversation_id?, model?, partial?, num_turns?, usage?, step_type?, step_index?, progress_updated_at?, quota?, note? }`
-- `agy_status(job_id)` -> `{ state, elapsed, result?, error?, failure_reason?, recovery?, retryable?, error_id?, conversation_id?, model?, partial?, num_turns?, usage?, step_type?, step_index?, progress_updated_at?, quota? }`
-- `agy_wait(job_id, wait?)` -> `{ job_id, state, elapsed, result?, error?, failure_reason?, recovery?, retryable?, error_id?, conversation_id?, model?, partial?, num_turns?, usage?, step_type?, step_index?, progress_updated_at?, quota?, note? }`
+- `agy_run_sync(prompt, model?, effort?, mode?, agent?, sandbox?, dirs?, project_rules?, isolated?, conversation_id?, continue_latest?, cwd?, timeout?, json_schema?, idempotency_key?, priority?, wait?)` -> `{ job_id, state, elapsed, result?, error?, failure_reason?, recovery?, retryable?, error_id?, conversation_id?, model?, agy_version?, partial?, num_turns?, usage?, step_type?, step_index?, progress_updated_at?, quota?, note? }`
+- `agy_status(job_id)` -> `{ state, elapsed, result?, error?, failure_reason?, recovery?, retryable?, error_id?, conversation_id?, model?, agy_version?, partial?, num_turns?, usage?, step_type?, step_index?, progress_updated_at?, quota? }`
+- `agy_wait(job_id, wait?)` -> `{ job_id, state, elapsed, result?, error?, failure_reason?, recovery?, retryable?, error_id?, conversation_id?, model?, agy_version?, partial?, num_turns?, usage?, step_type?, step_index?, progress_updated_at?, quota?, note? }`
 - `agy_cancel(job_id)` -> `{ state }`
 - `agy_usage(max_age?)` -> `{ checked_at, groups }`, each group `{ name, description?, level, remaining_percent, window, reset_time?, buckets }`
 - `list_models()` -> `{ models, model_details }`

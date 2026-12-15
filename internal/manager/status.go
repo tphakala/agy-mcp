@@ -164,6 +164,10 @@ type Status struct {
 	// the id column (see modelID). Empty when neither was set, meaning the server
 	// pinned no model and agy ran on its own default (which this build cannot name).
 	Model string
+	// AgyVersion is the agy version persisted to meta when the job started (see
+	// jobstore.Meta.AgyVersion). It is set at construction like Model, so it rides
+	// every state; empty for a job started before agy-mcp recorded it.
+	AgyVersion string
 	// Partial marks a Result this build cannot vouch for as the complete final
 	// answer. It follows from where the text came from, not from State:
 	//
@@ -237,6 +241,7 @@ func (m *Manager) Status(id string) (Status, error) {
 		Elapsed:        time.Since(meta.StartedAt),
 		ConversationID: meta.ConversationID,
 		Model:          meta.Model,
+		AgyVersion:     meta.AgyVersion,
 	}
 	// The progress file is what makes a running job's conversation id readable:
 	// the supervisor records it as soon as agy's init event names the

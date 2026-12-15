@@ -279,6 +279,9 @@ type statusOutput struct {
 	// Model echoes the resolved model so a caller can see which one actually ran;
 	// see manager.Status.Model.
 	Model string `json:"model,omitempty" jsonschema:"the model id agy-mcp resolved for this run and passed to agy: the model you set, or AGY_MCP_DEFAULT_MODEL, reduced to the id column. Absent when the server pinned no model and agy ran on its own default"`
+	// AgyVersion echoes the agy version recorded when the job started; see
+	// manager.Status.AgyVersion.
+	AgyVersion string `json:"agy_version,omitempty" jsonschema:"the agy version agy-mcp checked against its minimum supported version when it started this job (major.minor.patch). It is read at job start, not when agy runs, so an agy replaced in the moment between the two is not reflected. Absent for jobs started by an agy-mcp release that did not record it"`
 	// Partial marks a result that is not a verified final answer; see
 	// manager.Status.Partial.
 	Partial bool `json:"partial,omitempty" jsonschema:"true when result is not the verified final answer, so treat it as incomplete. It follows from provenance: streamed fallback text is partial; a non-schema SUCCESS response is complete unless agy marked it with a finished_reason (agy 1.4.11+, its statement that the turn ended early) or non-empty denied_actions (refused tool actions under its permission policy); for a json_schema run only SUCCESS structured_output is complete (likewise unless agy marked it with a finished_reason or non-empty denied_actions), while response retained because structured_output is missing is diagnostic and partial. An authoritative result stays complete even if the process is then cancelled or killed, with two exceptions that make even an authoritative SUCCESS result partial: a clean exit (or a job recovered from agy's result after its supervisor died) whose stderr shows agy ended the run early (it killed outstanding background tasks, or its own --print-timeout expired mid-turn) or whose payload carries a finished_reason of print_timeout or non-empty denied_actions, and a timed-out run whose stderr shows agy's own --print-timeout had already expired"`
@@ -339,6 +342,7 @@ func toStatusOutput(st manager.Status) statusOutput {
 		ErrorID:        st.ErrorID,
 		ConversationID: st.ConversationID,
 		Model:          st.Model,
+		AgyVersion:     st.AgyVersion,
 		Partial:        st.Partial,
 		NumTurns:       st.NumTurns,
 		StepType:       st.StepType,
