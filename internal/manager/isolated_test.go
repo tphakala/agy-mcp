@@ -151,6 +151,69 @@ func TestGitWorkTreeAboveRelativeDir(t *testing.T) {
 	}
 }
 
+// TestGitWorkTreeAboveDotDotAfterSymlink: a ".." that follows a symbolic link
+// is resolved after the link, as the OS does, so base/a/link/../b names
+// repo/b and the repository is found (issue #271). Cleaning before resolving
+// walks base/a/b instead: with that directory present the repository is
+// missed, and without it the walk fails on a path that exists. base/a/b is
+// walked lexically only when it names the directory dir resolves to, so a
+// repository there is not reported for a run that never enters it.
+func TestGitWorkTreeAboveDotDotAfterSymlink(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		decoy     bool // whether base/a/b exists
+		decoyRepo bool // whether base/a/b holds its own .git
+		relative  bool // whether dir is passed relative to base/a
+	}{
+		{name: "absolute, decoy present", decoy: true},
+		{name: "absolute, no decoy"},
+		{name: "relative, decoy present", decoy: true, relative: true},
+		{name: "absolute, decoy repository", decoy: true, decoyRepo: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			repo := filepath.Join(base, "repo")
+			mkdirAll(t, filepath.Join(repo, ".git"))
+			mkdirAll(t, filepath.Join(repo, "sub"))
+			mkdirAll(t, filepath.Join(repo, "b"))
+			mkdirAll(t, filepath.Join(base, "a"))
+			if tc.decoy {
+				mkdirAll(t, filepath.Join(base, "a", "b"))
+			}
+			if tc.decoyRepo {
+				mkdirAll(t, filepath.Join(base, "a", "b", ".git"))
+			}
+			if err := os.Symlink(filepath.Join(repo, "sub"), filepath.Join(base, "a", "link")); err != nil {
+				t.Skipf("cannot create a symbolic link here: %v", err)
+			}
+			// Concatenated, not joined: filepath.Join would clean the ".." away.
+			sep := string(filepath.Separator)
+			dir := "link" + sep + ".." + sep + "b"
+			if tc.relative {
+				t.Chdir(filepath.Join(base, "a"))
+			} else {
+				dir = filepath.Join(base, "a") + sep + dir
+			}
+
+			root, found, err := gitWorkTreeAbove(dir)
+			if err != nil || !found {
+				t.Fatalf("gitWorkTreeAbove(%s) = %q, %v, %v; want the repository the link leads into", dir, root, found, err)
+			}
+			gotRoot, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantRoot, err := filepath.EvalSymlinks(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gotRoot != wantRoot {
+				t.Errorf("root = %s, want %s", gotRoot, wantRoot)
+			}
+		})
+	}
+}
+
 func mkdirAll(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o700); err != nil {
