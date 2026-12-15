@@ -210,6 +210,17 @@ type Status struct {
 	// so a terminal job keeps the last step it recorded rather than clearing it;
 	// only a running job's is current.
 	StepType string
+	// StepIndex is agy's index for the step the job is on, from the same progress
+	// read as StepType. It is nil until a step has been recorded (the supervisor's
+	// start marker and a conversation-id-only rewrite leave both index and type
+	// zero), so step 0 is distinct from "no step yet". A terminal job keeps the
+	// last value, as StepType does.
+	StepIndex *int
+	// ProgressUpdatedAt is when the supervisor last rewrote progress.json: at
+	// start, when agy named the conversation, or when the step index or type
+	// changed. It does not advance while one step runs, however long. Zero when
+	// there is no readable progress file. A terminal job keeps the last value.
+	ProgressUpdatedAt time.Time
 }
 
 // Status derives a job's status from the on-disk store.
@@ -235,13 +246,19 @@ func (m *Manager) Status(id string) (Status, error) {
 	// The file's presence proves only that a supervisor started the job, not
 	// that agy has spoken: it is created empty before agy is even exec'd (see
 	// markStreamJSON, which is why streamJSONRun can read it as a marker). So
-	// both fields below are still absent until the stream supplies them, and
-	// neither may be read as "the run has begun reporting".
+	// the conversation id, step type and step index are still absent until the
+	// stream supplies them, and none of them may be read as "the run has begun
+	// reporting"; ProgressUpdatedAt is present from that first write and holds
+	// the supervisor's start time until the stream moves.
 	if prog, ok := jobstore.ReadProgressDir(dir); ok {
 		if st.ConversationID == "" {
 			st.ConversationID = prog.ConversationID
 		}
 		st.StepType = prog.StepType
+		if prog.StepType != "" || prog.StepIndex != 0 {
+			st.StepIndex = new(prog.StepIndex)
+		}
+		st.ProgressUpdatedAt = prog.UpdatedAt
 	}
 
 	if code, ok := m.store.ExitCode(id); ok {

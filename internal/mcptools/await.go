@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -93,16 +94,13 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 		// each send to one poll tick so a client that stopped draining the stream
 		// cannot park the wait loop past its cap.
 		nctx, ncancel := context.WithTimeout(ctx, manager.WaitPollInterval)
-		// Name the step agy is on when the stream has reported one, so the message
-		// says what the run is doing rather than only how long it has been at it.
-		msg := fmt.Sprintf("job %s running (%s)", jobID, sec)
-		if st.StepType != "" {
-			msg += ": " + st.StepType
-		}
+		// The message names the step agy is on, its index and the age of the last
+		// progress change once the stream has reported them, so it says what the run
+		// is doing and whether it is moving rather than only how long it has run.
 		_ = req.Session.NotifyProgress(nctx, &mcp.ProgressNotificationParams{
 			ProgressToken: token,
 			Progress:      st.Elapsed.Seconds(),
-			Message:       msg,
+			Message:       progressMessage(jobID, st, time.Now()),
 		})
 		ncancel()
 	}
@@ -140,6 +138,32 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 		out.Note = noteWaitCap
 	}
 	return out, nil
+}
+
+// progressMessage is the text of one progress notification: the job, how long it
+// has run, and, once the stream has reported a step, its type, its index and how
+// long ago progress last changed (see manager.Status.ProgressUpdatedAt).
+func progressMessage(jobID string, st manager.Status, now time.Time) string {
+	msg := fmt.Sprintf("job %s running (%s)", jobID, st.Elapsed.Truncate(time.Second))
+	var parts []string
+	if st.StepType != "" {
+		parts = append(parts, st.StepType)
+	}
+	if st.StepIndex != nil {
+		parts = append(parts, fmt.Sprintf("step %d", *st.StepIndex))
+	}
+	// The age joins only a step part: the start stamp alone would just repeat the
+	// elapsed time.
+	if len(parts) > 0 && !st.ProgressUpdatedAt.IsZero() {
+		// Clamp: the stamp is wall clock read back from JSON, so a clock step
+		// backwards could make the age negative.
+		age := max(now.Sub(st.ProgressUpdatedAt), 0).Truncate(time.Second)
+		parts = append(parts, fmt.Sprintf("progress updated %s ago", age))
+	}
+	if len(parts) == 0 {
+		return msg
+	}
+	return msg + ": " + strings.Join(parts, ", ")
 }
 
 // markCollected records that this tool is returning the job's terminal
