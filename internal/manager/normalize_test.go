@@ -144,7 +144,10 @@ func TestNormalizeCwdDotDotAfterSymlink(t *testing.T) {
 // (agy itself will fail on a bad cwd).
 func TestNormalizeCwdKeepsAbsoluteFormWhenUnresolvable(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "does-not-exist", "sub")
-	got, err := normalizeCwd(missing)
+	// A "." element and a trailing separator, so the cleaned form differs from
+	// the spelling and the fallback has to clean it.
+	sep := string(filepath.Separator)
+	got, err := normalizeCwd(missing + sep + "." + sep)
 	if err != nil {
 		t.Fatalf("normalizeCwd should not fail on a missing path: %v", err)
 	}
