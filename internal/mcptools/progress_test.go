@@ -44,22 +44,71 @@ func TestStatusOutputStepProgress(t *testing.T) {
 func TestProgressMessage(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 
-	if got, want := progressMessage("j", manager.Status{Elapsed: 5 * time.Second}, now), "job j running (5s)"; got != want {
-		t.Errorf("no step yet: message = %q, want exactly %q", got, want)
+	tests := []struct {
+		name string
+		st   manager.Status
+		want string
+	}{
+		{
+			// The supervisor stamps progress.json at start, before agy reports
+			// anything (internal/supervisor/supervisor.go:145), so the stamp alone
+			// must not add the age.
+			name: "no step yet, start stamp present",
+			st:   manager.Status{Elapsed: 5 * time.Second, ProgressUpdatedAt: now.Add(-5 * time.Second)},
+			want: "job j running (5s)",
+		},
+		{
+			name: "step type and index",
+			st: manager.Status{
+				Elapsed:           65 * time.Second,
+				StepType:          "agent_response",
+				StepIndex:         new(52),
+				ProgressUpdatedAt: now.Add(-7 * time.Second),
+			},
+			want: "job j running (1m5s): agent_response, step 52, progress updated 7s ago",
+		},
+		{
+			name: "step type only",
+			st: manager.Status{
+				Elapsed:           10 * time.Second,
+				StepType:          "tool",
+				ProgressUpdatedAt: now.Add(-2 * time.Second),
+			},
+			want: "job j running (10s): tool, progress updated 2s ago",
+		},
+		{
+			name: "step index only",
+			st: manager.Status{
+				Elapsed:           10 * time.Second,
+				StepIndex:         new(7),
+				ProgressUpdatedAt: now.Add(-2 * time.Second),
+			},
+			want: "job j running (10s): step 7, progress updated 2s ago",
+		},
+		{
+			// A progress.json without updated_at decodes to a zero time; no age is
+			// printed rather than one measured from year 1.
+			name: "step but no stamp",
+			st:   manager.Status{Elapsed: 10 * time.Second, StepType: "tool"},
+			want: "job j running (10s): tool",
+		},
+		{
+			// A wall clock stepped back makes the stamp later than now; the age is
+			// clamped to zero rather than printed negative.
+			name: "stamp after now",
+			st: manager.Status{
+				Elapsed:           10 * time.Second,
+				StepType:          "tool",
+				ProgressUpdatedAt: now.Add(3 * time.Second),
+			},
+			want: "job j running (10s): tool, progress updated 0s ago",
+		},
 	}
-
-	got := progressMessage("j", manager.Status{
-		Elapsed:           65 * time.Second,
-		StepType:          "agent_response",
-		StepIndex:         new(52),
-		ProgressUpdatedAt: now.Add(-7 * time.Second),
-	}, now)
-	if !strings.HasPrefix(got, "job j running (1m5s): ") {
-		t.Errorf("step reported: message = %q, want the job and elapsed prefix", got)
-	}
-	for _, want := range []string{"agent_response", "step 52", "7s ago"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("step reported: message = %q, want it to contain %q", got, want)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := progressMessage("j", tt.st, now); got != tt.want {
+				t.Errorf("message = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

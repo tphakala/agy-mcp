@@ -141,8 +141,8 @@ func awaitJob(ctx context.Context, req *mcp.CallToolRequest, mgr *manager.Manage
 }
 
 // progressMessage is the text of one progress notification: the job, how long it
-// has run, and, once the stream has reported them, the step type, the step index
-// and how long ago progress last changed (see manager.Status.ProgressUpdatedAt).
+// has run, and, once the stream has reported a step, its type, its index and how
+// long ago progress last changed (see manager.Status.ProgressUpdatedAt).
 func progressMessage(jobID string, st manager.Status, now time.Time) string {
 	msg := fmt.Sprintf("job %s running (%s)", jobID, st.Elapsed.Truncate(time.Second))
 	var parts []string
@@ -152,7 +152,9 @@ func progressMessage(jobID string, st manager.Status, now time.Time) string {
 	if st.StepIndex != nil {
 		parts = append(parts, fmt.Sprintf("step %d", *st.StepIndex))
 	}
-	if !st.ProgressUpdatedAt.IsZero() {
+	// The age joins only a step part: the start stamp alone would just repeat the
+	// elapsed time.
+	if len(parts) > 0 && !st.ProgressUpdatedAt.IsZero() {
 		// Clamp: the stamp is wall clock read back from JSON, so a clock step
 		// backwards could make the age negative.
 		age := max(now.Sub(st.ProgressUpdatedAt), 0).Truncate(time.Second)
