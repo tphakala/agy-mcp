@@ -200,7 +200,7 @@ type Status struct {
 	// the empty answer is not verified.
 	Partial bool
 	// NumTurns and Usage are agy's own accounting, present only once a terminal
-	// result event has been recorded. agy reports both as running totals for the
+	// result event has been recorded. agy reports both for the whole
 	// conversation, not for this run (see statusOutput in internal/mcptools).
 	NumTurns int
 	Usage    *streamjson.Usage
