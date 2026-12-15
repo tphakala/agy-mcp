@@ -171,10 +171,11 @@ type agyStamp struct {
 }
 
 // statAgy stamps the file at path. os.Stat follows symlinks, so a link retargeted
-// to another binary changes the stamp. A stat error yields ok=false, and two
-// failed stamps compare equal, so a path that cannot be stat'd keeps its cached
-// verdict until it can be (exec of such a path fails in the supervisor exactly
-// as before).
+// to another binary changes the stamp. A stat error yields ok=false. Two failed
+// stamps compare equal, so a verdict cached while the path could not be stat'd is
+// kept; a path that could be stat'd when cached and no longer can has a different
+// stamp, so the next call probes it again and is refused at the version check
+// when that probe fails.
 func statAgy(path string) agyStamp {
 	fi, err := os.Stat(path)
 	if err != nil {
