@@ -246,6 +246,16 @@ func TestGitWorkTreeAboveThroughLinkInRepository(t *testing.T) {
 	}
 }
 
+// TestGitWorkTreeAboveMissingDir: a directory that does not exist is reported
+// as an error, not as "no repository".
+func TestGitWorkTreeAboveMissingDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	root, found, err := gitWorkTreeAbove(dir)
+	if !errors.Is(err, fs.ErrNotExist) || found {
+		t.Fatalf("gitWorkTreeAbove(%s) = %q, %v, %v; want a does-not-exist error", dir, root, found, err)
+	}
+}
+
 func mkdirAll(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o700); err != nil {

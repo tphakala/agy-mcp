@@ -152,15 +152,9 @@ func absUncleaned(dir string) (string, error) {
 
 // sameDir reports whether a and b both exist and name the same file.
 func sameDir(a, b string) bool {
-	ai, err := os.Stat(a)
-	if err != nil {
-		return false
-	}
-	bi, err := os.Stat(b)
-	if err != nil {
-		return false
-	}
-	return os.SameFile(ai, bi)
+	ai, errA := os.Stat(a)
+	bi, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ai, bi)
 }
 
 // gitAncestor reports the nearest directory at or above dir that holds a .git
