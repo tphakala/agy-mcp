@@ -146,10 +146,11 @@ func TestAgyWaitOverrunReturnsNote(t *testing.T) {
 // empty message turns it red. awaitJob is shared with agy_run_sync, which this
 // test does not drive separately.
 func TestAgyWaitSendsProgress(t *testing.T) {
-	// Two seconds span several 250ms poll ticks, so at least one progress
-	// notification fires while the job runs, and leave room to see the step
-	// reported before the wait starts.
-	mgr, _ := newTestManager(t, testutil.FakeAgy{Stdout: "OK", Exit: 0, Sleep: 2 * time.Second})
+	// The job outlives the two-second inline wait below, so the wait's poll ticks
+	// (manager.WaitPollInterval) see it running however long the host takes to
+	// reach agy_wait, and the first tick sends a notification; killJobGroup ends
+	// the job when the test does.
+	mgr, stateDir := newTestManager(t, testutil.FakeAgy{Stdout: "OK", Exit: 0, Sleep: 30 * time.Second})
 
 	opts, tokens, messages := progressCollector()
 	cs := connect(t, mgr, opts)
@@ -165,6 +166,7 @@ func TestAgyWaitSendsProgress(t *testing.T) {
 	if jobID == "" {
 		t.Fatal("empty job id")
 	}
+	killJobGroup(t, stateDir, jobID)
 
 	// The fake supervisor stages the step before agy runs, but the supervisor is
 	// a separate process. Wait until a status read reports it, so the first tick
@@ -177,15 +179,15 @@ func TestAgyWaitSendsProgress(t *testing.T) {
 
 	params := &mcp.CallToolParams{
 		Name:      "agy_wait",
-		Arguments: map[string]any{"job_id": jobID, "wait": "30s"},
+		Arguments: map[string]any{"job_id": jobID, "wait": "2s"},
 	}
 	params.SetProgressToken("tok-9")
 	res, err := cs.CallTool(t.Context(), params)
 	if err != nil || res.IsError {
 		t.Fatalf("agy_wait: err=%v res=%+v", err, res)
 	}
-	if sc := structMap(t, res.StructuredContent); sc["state"] != manager.StateDone {
-		t.Fatalf("state = %v, want done", sc["state"])
+	if sc := structMap(t, res.StructuredContent); sc["state"] != manager.StateRunning {
+		t.Fatalf("state = %v, want running", sc["state"])
 	}
 
 	assertProgressToken(t, tokens, "tok-9")
