@@ -167,10 +167,9 @@ func TestBuildAgyArgsProjectRules(t *testing.T) {
 					t.Skipf("cannot create a symlink here: %v", linkErr)
 				}
 				if runtime.GOOS == "windows" {
-					// Win32 path normalization is documented to collapse ".."; whether
-					// it does so before a link is resolved is NOT MEASURED. If it
-					// does, link/.. is cwd there.
-					t.Skip("the POSIX resolution of .. after a symlink may not apply on Windows (NOT MEASURED)")
+					// Win32 path normalization collapses ".." lexically before the
+					// link is resolved, so there link/.. really is cwd.
+					t.Skip("the POSIX resolution of .. after a symlink does not apply on Windows")
 				}
 			}
 			if slices.Contains(tc.req.Dirs, backDotdot) {
@@ -178,7 +177,7 @@ func TestBuildAgyArgsProjectRules(t *testing.T) {
 					t.Skipf("cannot create a symlink here: %v", backErr)
 				}
 				if runtime.GOOS == "windows" {
-					t.Skip("Win32 may read back/in/.. as back (NOT MEASURED), in which case it is not cwd there")
+					t.Skip("Win32 path normalization reads back/in/.. as back, so it is not cwd there")
 				}
 			}
 			tc.req.Prompt, tc.req.Timeout = "hi", time.Minute

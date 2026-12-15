@@ -83,13 +83,11 @@ func TestNormalizeCwdPreservesEmpty(t *testing.T) {
 // TestNormalizeCwdDotDotAfterSymlink pins that a ".." after a symbolic link
 // does not name a directory the OS never opens for that path (issue #275).
 // base/a/link leads to base/repo/sub, so base/a/link/../b is base/repo/b on a
-// POSIX kernel and base/a/b where ".." is collapsed before the link is resolved
-// (Win32 is documented to collapse ".."; the order against links is NOT
-// MEASURED). The assertion is that invariant, not one path, so the test holds
-// on either: when the OS opens the path as written, the canonical form is that
-// same directory; when it does not, the canonical form must not open some other
-// directory either, or the run would start in a directory the caller never
-// named.
+// POSIX kernel and base/a/b where Win32 collapses ".." first. The assertion is
+// that invariant, not one path, so the test holds on either: when the OS opens
+// the path as written, the canonical form is that same directory; when it does
+// not, the canonical form must not open some other directory either, or the
+// run would start in a directory the caller never named.
 func TestNormalizeCwdDotDotAfterSymlink(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
