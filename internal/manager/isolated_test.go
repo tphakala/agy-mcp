@@ -152,8 +152,8 @@ func TestGitWorkTreeAboveRelativeDir(t *testing.T) {
 }
 
 // TestGitWorkTreeAboveDotDotAfterSymlink: a ".." that follows a symbolic link
-// is resolved after the link, as the OS does, so base/a/link/../b names
-// repo/b and the repository is found (issue #271). Cleaning before resolving
+// is resolved after the link, as a POSIX kernel does, so base/a/link/../b
+// names repo/b and the repository is found (issue #271). Cleaning before resolving
 // walks base/a/b instead: with that directory present the repository is
 // missed, and without it the walk fails on a path that exists. base/a/b is
 // walked lexically only when it names the directory dir resolves to, so a

@@ -3,6 +3,7 @@ package manager
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -19,6 +20,23 @@ import (
 // EvalSymlinks also aligns the key with the physical path agy records: the
 // supervisor sets cmd.Dir to this value, so agy's own getcwd returns the
 // symlink-resolved path and keys last_conversations.json by that.
+//
+// cwd is made absolute without cleaning (absUncleaned). Cleaning first would
+// drop a ".." after a symlink lexically, while a POSIX kernel resolves it from
+// the link's target, so the run would get a directory the caller never named
+// (issue #275). Both the as-written and the cleaned reading are resolved, and
+// the result is the one os.Stat agrees is the directory cwd opens as written.
+// That also covers an OS whose path normalization collapses ".." lexically,
+// without a platform branch. Microsoft documents that Win32 path normalization
+// removes a ".." together with the segment before it ("File path formats on
+// Windows systems", Evaluate relative components); that page does not say
+// whether this happens before a symbolic link is resolved, and it is NOT
+// MEASURED here.
+//
+// A path the OS cannot open does not fail normalization. With no ".." element
+// it keeps its cleaned absolute form, since cleaning cannot change which
+// directory it names. With one it is returned as written, so the run fails on
+// that path instead of starting in whatever directory its lexical form names.
 func normalizeCwd(cwd string) (string, error) {
 	if cwd == "" {
 		// filepath.Abs("") resolves to the process working directory, which would
@@ -30,31 +48,67 @@ func normalizeCwd(cwd string) (string, error) {
 		// working directory.
 		return "", nil
 	}
-	abs, err := filepath.Abs(cwd)
+	abs, err := absUncleaned(cwd)
 	if err != nil {
 		return "", err
 	}
-	// Best-effort symlink resolution: a path that does not exist yet (agy will
-	// fail on it regardless) or is otherwise unresolvable keeps the cleaned
-	// absolute form instead of failing the run here.
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		return resolved, nil
+	lexical := filepath.Clean(abs)
+	candidates := []string{abs}
+	if lexical != abs {
+		candidates = append(candidates, lexical)
 	}
-	return abs, nil
+	for _, p := range candidates {
+		if resolved, err := filepath.EvalSymlinks(p); err == nil && sameDir(resolved, abs) {
+			return resolved, nil
+		}
+	}
+	if hasDotDot(abs) {
+		return abs, nil
+	}
+	return lexical, nil
+}
+
+// hasDotDot reports whether p has a ".." path element. The separator is
+// normalized first because a backslash separates elements on Windows only.
+func hasDotDot(p string) bool {
+	return slices.Contains(strings.Split(filepath.ToSlash(p), "/"), "..")
+}
+
+// absUncleaned makes dir absolute without the lexical cleaning filepath.Abs and
+// filepath.Join apply, so a ".." after a symbolic link survives for
+// filepath.EvalSymlinks to resolve. A rooted or drive-relative Windows path
+// (rootRelative) needs its volume's working directory, so it goes through
+// filepath.Abs and is cleaned like before.
+func absUncleaned(dir string) (string, error) {
+	if filepath.IsAbs(dir) {
+		return dir, nil
+	}
+	if dir != "" && rootRelative(dir) {
+		return filepath.Abs(dir)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return joinAsWritten(wd, dir), nil
+}
+
+// sameDir reports whether a and b both exist and name the same file.
+func sameDir(a, b string) bool {
+	ai, errA := os.Stat(a)
+	bi, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ai, bi)
 }
 
 // dirsInclude reports whether any of dirs names cwd, an already normalized
 // directory. A relative entry is resolved against cwd, the directory agy runs in,
-// and each entry gets normalizeCwd's canonical form, so a trailing slash or a
-// symlinked alias still counts as a match.
-//
-// The canonical form alone is not trusted, because it is lexical first:
-// filepath.Join cleans "<cwd>/link/.." to cwd before any symlink is resolved,
-// while a POSIX kernel resolves ".." from the link's target. So an entry must also be
-// the same directory as cwd when the OS resolves it as written. The same check
-// lets an entry that differs from cwd only in letter case count as cwd, but only
-// where the filesystem itself says they are one directory. A rooted or
-// volume-relative entry (see rootRelative) never counts. Whenever the checks
+// without cleaning, and each entry gets normalizeCwd's canonical form, so a
+// trailing slash, a symlinked alias or a ".." after a link resolves as the OS
+// resolves it. An entry must also be the same directory as cwd when the OS stats
+// it as written, which is what lets an entry that differs from cwd only in
+// letter case count as cwd, but only where the filesystem itself says they are
+// one directory. A rooted or volume-relative entry (see rootRelative) never
+// counts. Whenever the checks
 // disagree, or cwd cannot be stat'ed, the entry does not count: agy then gets
 // cwd as well as the entry, and a duplicate --add-dir was MEASURED harmless on
 // agy 1.2.9 and 1.4.8 (macOS; Windows not measured, issue #192), while dropping cwd would lose the project's rule files on
@@ -63,23 +117,22 @@ func dirsInclude(dirs []string, cwd string) bool {
 	if cwd == "" {
 		return false
 	}
-	var cwdInfo os.FileInfo // stat'ed on the first entry that passes the lexical check
+	var cwdInfo os.FileInfo // stat'ed on the first entry that passes the canonical-form check
 	for _, d := range dirs {
 		if d == "" {
-			// filepath.Join(cwd, "") is cwd itself, so an empty entry would count as
-			// a match and drop the implicit workspace while naming no directory.
+			// An empty entry resolves to cwd itself, so it would count as a match
+			// and drop the implicit workspace while naming no directory.
 			continue
 		}
 		if rootRelative(d) {
 			continue
 		}
-		joined, asWritten := d, d
+		asWritten := d
 		if !filepath.IsAbs(d) {
 			// Joined by hand, not with filepath.Join, so ".." is left for the OS.
 			asWritten = joinAsWritten(cwd, d)
-			joined = filepath.Join(cwd, d)
 		}
-		n, err := normalizeCwd(joined)
+		n, err := normalizeCwd(asWritten)
 		if err != nil || (n != cwd && !strings.EqualFold(n, cwd)) {
 			continue
 		}

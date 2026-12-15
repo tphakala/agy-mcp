@@ -80,12 +80,75 @@ func TestNormalizeCwdPreservesEmpty(t *testing.T) {
 	}
 }
 
+// TestNormalizeCwdDotDotAfterSymlink pins that a ".." after a symbolic link
+// does not name a directory the OS never opens for that path (issue #275).
+// base/a/link leads to base/repo/sub, so base/a/link/../b is base/repo/b on a
+// POSIX kernel and base/a/b where path normalization collapses ".." before the
+// link is resolved (not measured on Windows here). The assertion is
+// that invariant, not one path, so the test holds on either: when the OS opens
+// the path as written, the canonical form is that same directory; when it does
+// not, the canonical form must not open some other directory either, or the
+// run would start in a directory the caller never named.
+func TestNormalizeCwdDotDotAfterSymlink(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		physicalB bool // whether base/repo/b exists
+		lexicalB  bool // whether base/a/b exists
+	}{
+		{name: "both readings exist", physicalB: true, lexicalB: true},
+		{name: "only the lexical reading exists", lexicalB: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			mkdirAll(t, filepath.Join(base, "repo", "sub"))
+			mkdirAll(t, filepath.Join(base, "a"))
+			if tc.physicalB {
+				mkdirAll(t, filepath.Join(base, "repo", "b"))
+			}
+			if tc.lexicalB {
+				mkdirAll(t, filepath.Join(base, "a", "b"))
+			}
+			// The link is made after its target exists: Windows makes a directory
+			// link only for a target that is there at that moment.
+			if err := os.Symlink(filepath.Join(base, "repo", "sub"), filepath.Join(base, "a", "link")); err != nil {
+				t.Skipf("cannot create a symbolic link here: %v", err)
+			}
+			// Concatenated, not joined: filepath.Join would clean the ".." away.
+			sep := string(filepath.Separator)
+			p := filepath.Join(base, "a") + sep + "link" + sep + ".." + sep + "b"
+
+			got, err := normalizeCwd(p)
+			if err != nil {
+				t.Fatalf("normalizeCwd(%s): %v", p, err)
+			}
+			opened, statErr := os.Stat(p)
+			gotInfo, gotErr := os.Stat(got)
+			if statErr != nil {
+				if gotErr == nil {
+					t.Fatalf("the OS cannot open %s, but normalizeCwd returned %s, which exists", p, got)
+				}
+				return
+			}
+			if gotErr != nil || !os.SameFile(opened, gotInfo) {
+				t.Fatalf("normalizeCwd(%s) = %s, which is not the directory the OS opens for it (stat error %v)", p, got, gotErr)
+			}
+			if resolved, err := filepath.EvalSymlinks(got); err != nil || resolved != got {
+				t.Errorf("normalizeCwd(%s) = %s, not canonical (resolves to %q, %v)", p, got, resolved, err)
+			}
+		})
+	}
+}
+
 // TestNormalizeCwdKeepsAbsoluteFormWhenUnresolvable verifies the best-effort
-// symlink step does not fail the run for a path that does not exist yet: it
-// falls back to the cleaned absolute form (agy itself will fail on a bad cwd).
+// symlink step does not fail the run for a path that does not exist yet: a
+// missing path with no ".." element falls back to its cleaned absolute form
+// (agy itself will fail on a bad cwd).
 func TestNormalizeCwdKeepsAbsoluteFormWhenUnresolvable(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "does-not-exist", "sub")
-	got, err := normalizeCwd(missing)
+	// A "." element and a trailing separator, so the cleaned form differs from
+	// the spelling and the fallback has to clean it.
+	sep := string(filepath.Separator)
+	got, err := normalizeCwd(missing + sep + "." + sep)
 	if err != nil {
 		t.Fatalf("normalizeCwd should not fail on a missing path: %v", err)
 	}

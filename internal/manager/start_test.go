@@ -105,14 +105,25 @@ func TestBuildAgyArgsProjectRules(t *testing.T) {
 	if _, err := os.Stat(caseVariant); err == nil {
 		wantCase = []string{caseVariant}
 	}
-	// "link/.." is cwd lexically, but the OS resolves it from the link's target,
-	// which is somewhere else, so it must not stand in for cwd.
+	// "link/.." is cwd lexically, but a POSIX kernel resolves it from the link's
+	// target, which is somewhere else, so it must not stand in for cwd.
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere", "target")
 	if err := os.MkdirAll(elsewhere, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	linkErr := os.Symlink(elsewhere, filepath.Join(cwd, "link"))
 	dotdot := "link" + string(filepath.Separator) + ".."
+	// "back/in/.." is not cwd lexically (it is cwd/back), but a POSIX kernel
+	// resolves ".." from the link's target, cwd/inner, so it is cwd's own
+	// directory.
+	if err := os.Mkdir(filepath.Join(cwd, "back"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(cwd, "inner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	backErr := os.Symlink(filepath.Join(cwd, "inner"), filepath.Join(cwd, "back", "in"))
+	backDotdot := "back" + string(filepath.Separator) + "in" + string(filepath.Separator) + ".."
 	// A symlink needs a privilege on Windows that a developer shell may lack, so
 	// the rows that depend on one skip rather than failing the table.
 	alias := filepath.Join(t.TempDir(), "alias")
@@ -133,6 +144,7 @@ func TestBuildAgyArgsProjectRules(t *testing.T) {
 		{name: "empty entry names no dir", req: StartRequest{Cwd: cwd, Dirs: []string{""}}, want: []string{cwd, ""}},
 		{name: "symlinked alias", req: StartRequest{Cwd: cwd, Dirs: []string{alias}}, want: []string{alias}},
 		{name: "dot-dot after a symlink names its target's parent", req: StartRequest{Cwd: cwd, Dirs: []string{dotdot}}, want: []string{cwd, dotdot}},
+		{name: "dot-dot after a symlink that leads back to cwd", req: StartRequest{Cwd: cwd, Dirs: []string{backDotdot}}, want: []string{backDotdot}},
 		{name: "letter-case variant", req: StartRequest{Cwd: cwd, Dirs: []string{caseVariant}}, want: wantCase},
 		{name: "opted out", req: StartRequest{Cwd: cwd, SkipProjectRules: true}, want: nil},
 		{name: "opted out keeps caller dirs", req: StartRequest{Cwd: cwd, SkipProjectRules: true, Dirs: []string{cwd}}, want: []string{cwd}},
@@ -156,9 +168,20 @@ func TestBuildAgyArgsProjectRules(t *testing.T) {
 					t.Skipf("cannot create a symlink here: %v", linkErr)
 				}
 				if runtime.GOOS == "windows" {
-					// Win32 path normalization collapses ".." lexically before the
-					// link is resolved, so there link/.. really is cwd.
-					t.Skip("the POSIX resolution of .. after a symlink does not apply on Windows")
+					// Win32 path normalization removes a ".." with the segment
+					// before it (Microsoft, "File path formats on Windows
+					// systems"); if that happens before the link is resolved,
+					// link/.. is cwd there. Not measured on Windows here.
+					t.Skip("the POSIX resolution of .. after a symlink is not verified on Windows")
+				}
+			}
+			if slices.Contains(tc.req.Dirs, backDotdot) {
+				if backErr != nil {
+					t.Skipf("cannot create a symlink here: %v", backErr)
+				}
+				if runtime.GOOS == "windows" {
+					// Same Win32 normalization as above: back/in/.. may read as back.
+					t.Skip("the POSIX resolution of .. after a symlink is not verified on Windows")
 				}
 			}
 			tc.req.Prompt, tc.req.Timeout = "hi", time.Minute

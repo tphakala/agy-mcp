@@ -123,8 +123,8 @@ const gitWorkTreeRemedy = ", where agy would load that repository's rule files a
 // its symlink-resolved form, then the resolved form, since the state directory
 // may reach dir through a link that sits inside a repository. Symlinks are
 // resolved on dir as given: cleaning it first would drop a ".." after a link
-// lexically and walk a different directory than the one the OS opens (issue
-// #271). dir must exist; a relative dir is made absolute first, since a lexical
+// lexically and walk a different directory than the one a POSIX kernel opens
+// (issue #271). dir must exist; a relative dir is made absolute first, since a lexical
 // walk of a relative path stops at ".". Errors from either walk are returned,
 // not read as "no repository" (see gitAncestor). prepareWorkDir and doctor's
 // isolated runs check share it, so the two agree on what refuses an isolated
@@ -148,32 +148,6 @@ func gitWorkTreeAbove(dir string) (root string, found bool, err error) {
 		}
 	}
 	return "", false, nil
-}
-
-// absUncleaned makes dir absolute without the lexical cleaning filepath.Abs and
-// filepath.Join apply, so a ".." after a symbolic link survives for
-// filepath.EvalSymlinks to resolve. A rooted or drive-relative Windows path
-// (rootRelative) needs its volume's working directory, so it goes through
-// filepath.Abs and is cleaned like before.
-func absUncleaned(dir string) (string, error) {
-	if filepath.IsAbs(dir) {
-		return dir, nil
-	}
-	if dir != "" && rootRelative(dir) {
-		return filepath.Abs(dir)
-	}
-	wd, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	return joinAsWritten(wd, dir), nil
-}
-
-// sameDir reports whether a and b both exist and name the same file.
-func sameDir(a, b string) bool {
-	ai, errA := os.Stat(a)
-	bi, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(ai, bi)
 }
 
 // gitAncestor reports the nearest directory at or above dir that holds a .git
