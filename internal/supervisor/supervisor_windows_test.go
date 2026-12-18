@@ -106,6 +106,9 @@ func TestRunCapturesOutputAndExit(t *testing.T) {
 	if code := readExit(t, dir); code != 3 {
 		t.Errorf("exit_code = %d, want 3", code)
 	}
+	if p := readProgress(t, dir); p.StderrOffset == nil {
+		t.Errorf("progress = %+v, want a stderr offset", p)
+	}
 }
 
 // TestRunHardTimeoutTerminatesTree: a fake agy that would run far longer than the

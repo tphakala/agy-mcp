@@ -16,11 +16,22 @@
 | `model` | The model id agy-mcp resolved for the run (the one you passed, or `AGY_MCP_DEFAULT_MODEL`, reduced to its id). Absent when no model was pinned and agy ran on its own default. |
 | `agy_version` | The agy version agy-mcp checked when it started the job (major.minor.patch). Read at job start, not when agy runs, so an agy replaced in that moment is not reflected. Absent for jobs started by an older agy-mcp. |
 | `num_turns`, `usage` | agy's turn count (one per prompt, however many steps the run takes) and token accounting (`input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`, `total_tokens`), present once a run reports a terminal result. agy reports them for the whole conversation, so a run that continues a conversation includes the earlier turns (measured for `num_turns`, `input_tokens` and `total_tokens` against agy 1.5.31). |
-| `step_type` | What agy is doing right now; read it as progress only while `state` is `running`. |
-| `step_index` | agy's index for the step the run is on, absent until agy reports its first step. It is agy's numbering, not a count. A value that changes between polls shows the run moved on; like `step_type`, read it as progress only while `state` is `running`. |
+| `step_type` | The type of the last step agy reported; read it as progress only while `state` is `running`. agy reports no step after a background command until that command ends (MEASURED against agy 1.6.0), so `step_type` and `step_index` can stay on the command while the agent works on something else. |
+| `step_index` | agy's index for the last step it reported, absent until agy reports its first step. It is agy's numbering, not a count. A value that changes between polls shows the run moved on; like `step_type`, read it as progress only while `state` is `running`. |
 | `progress_updated_at` | When agy-mcp last recorded a change in the run's progress (RFC3339 UTC): agy naming the conversation, or the step index or type changing. Before agy reports anything it is the time the run started. It stays the same for as long as one step lasts, so an unchanged value alone does not mean the run is stuck. Kept on a finished job. |
+| `reported_wait` | What agy reported that it is waiting for, when the run has recorded no new step since that report. Present only while `state` is `running`. See [A reported wait](#a-reported-wait). |
 | `quota` | The last quota reading per group. See [Quota](tools.md#quota). |
 | `note` | Set when the inline wait ended before the job did (the wait ran out, or the server began shutting down), with how to collect it. |
+
+## A reported wait
+
+`reported_wait` is `background_tasks` when agy reported, on its stderr, that its agent was idle and that it was waiting for background tasks (the notice's wording is MEASURED against agy 1.6.0). Treat a value you do not recognize as some other wait.
+
+It says what agy last reported, not that something is wrong:
+
+- A healthy run that waits for a build reports the same (MEASURED against agy 1.6.0 with a command that ended on its own). A command stuck at a prompt looks no different, so compare `progress_updated_at` with how long the command should take.
+- The agent may have resumed since, to work on the result of one of several background tasks, without agy showing it (see `step_type` above).
+- Absent does not mean that nothing is being waited for. A second wait in the same run was not reported (MEASURED against agy 1.6.0), and neither is any wait of a job whose supervisor predates this field.
 
 ## Partial results
 

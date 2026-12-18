@@ -1,7 +1,9 @@
 package manager
 
 import (
+	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,12 +68,7 @@ func TestStatusReportsStepProgress(t *testing.T) {
 				// Dead supervisor from an earlier boot, as TestStatusInterruptedNoOutput.
 				meta.PID, meta.BootID = 999999, "old-boot"
 			} else {
-				// The test process stands in for the live supervisor.
-				ticks, ok := readStartTimeTicks(os.Getpid())
-				if !ok {
-					t.Fatal("readStartTimeTicks(self) failed")
-				}
-				meta.PID, meta.BootID, meta.StartTimeTicks = os.Getpid(), readBootID(), ticks
+				markSelfAlive(t, &meta)
 			}
 			dir, err := m.store.Create(meta)
 			if err != nil {
@@ -106,5 +103,85 @@ func TestStatusReportsStepProgress(t *testing.T) {
 				t.Errorf("ProgressUpdatedAt = %v, want %v", st.ProgressUpdatedAt, tt.wantStamp)
 			}
 		})
+	}
+}
+
+// markSelfAlive makes the test process stand in for the job's live supervisor.
+func markSelfAlive(t *testing.T, meta *jobstore.Meta) {
+	t.Helper()
+	ticks, ok := readStartTimeTicks(os.Getpid())
+	if !ok {
+		t.Fatal("readStartTimeTicks(self) failed")
+	}
+	meta.PID, meta.BootID, meta.StartTimeTicks = os.Getpid(), readBootID(), ticks
+}
+
+// TestStatusReportsWait follows one run: agy's idle notice is reported only while it
+// is on stderr after the last recorded step and the job is still running. The rows run
+// in order on one job directory.
+func TestStatusReportsWait(t *testing.T) {
+	const (
+		// Each line lacks one phrase of the notice; together they hold all three.
+		before = "root agent idle; 1 background task left\n" +
+			"subagent idle; waiting for 1 background task\n" +
+			"root agent idle; waiting for input\n"
+		// MEASURED against agy 1.6.0.
+		notice = "root agent idle; waiting up to 4m0s for 1 background task(s)\n"
+		after  = "warning: something during the wait\n"
+	)
+	m := newManager(t, managerOpts{})
+	meta := jobstore.Meta{ID: "j", StartedAt: time.Now()}
+	markSelfAlive(t, &meta)
+	dir, err := m.store.Create(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Kept open for writing, as a running agy keeps it.
+	errF, err := os.OpenFile(jobstore.ErrPath(dir), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = errF.Close() }()
+	toolStep := new(int64(len(before)))
+	nextStep := new(int64(len(before + notice + after)))
+	for _, step := range []struct {
+		name   string
+		write  string // what agy appends to stderr first
+		offset *int64 // recorded with the last step
+		change func() error
+		want   string
+	}{
+		{"other lines about idling and waiting", before, new(int64(0)), nil, ""},
+		{"agy prints the notice, then something else", notice + after, toolStep, nil, WaitBackgroundTasks},
+		{"a supervisor that records no offset", "", nil, nil, ""},
+		{"a new step is recorded", "", nextStep, nil, ""},
+		{"much other output, then the notice", strings.Repeat("other output\n", 800) + notice, nextStep, nil, WaitBackgroundTasks},
+		{"the supervisor died while agy waited", "", toolStep, func() error {
+			meta.PID, meta.BootID = 999999, "old-boot"
+			return m.store.UpdateMeta(meta)
+		}, ""},
+		{"the run was cancelled while agy waited, its supervisor still exiting", "", toolStep, func() error {
+			markSelfAlive(t, &meta)
+			return errors.Join(m.store.UpdateMeta(meta), m.store.WriteExitCode("j", jobstore.ExitSIGTERM))
+		}, ""},
+	} {
+		if _, err := errF.WriteString(step.write); err != nil {
+			t.Fatal(err)
+		}
+		if err := jobstore.WriteProgressDir(dir, jobstore.Progress{StepIndex: 2, StepType: "tool", StderrOffset: step.offset}); err != nil {
+			t.Fatal(err)
+		}
+		if step.change != nil {
+			if err := step.change(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		st, err := m.Status("j")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.ReportedWait != step.want {
+			t.Errorf("%s: ReportedWait = %q, want %q", step.name, st.ReportedWait, step.want)
+		}
 	}
 }

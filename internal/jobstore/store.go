@@ -107,7 +107,7 @@ func WorkDirPath(dir string) string  { return filepath.Join(dir, WorkDir) }
 // Progress is the supervisor's running summary of a job's stream position. It
 // exists so the conversation id agy reports in its init event is readable by
 // the manager while the job is still running, and so a status read and a
-// progress notification can report the step the run is on, its index, and when
+// progress notification can report the last step agy reported, its index, and when
 // progress last changed.
 //
 // It is deliberately a separate file rather than a field on Meta. The manager
@@ -118,14 +118,13 @@ func WorkDirPath(dir string) string  { return filepath.Join(dir, WorkDir) }
 // atomic rewrite sufficient on its own.
 type Progress struct {
 	ConversationID string `json:"conversation_id,omitempty"`
-	// StepIndex is the index of the step the run is on. The manager reports it as
+	// StepIndex is the index of the last step agy reported. The manager reports it as
 	// Status.StepIndex (step_index on the wire) once a step has been recorded. The
 	// supervisor also compares it against each incoming event to decide whether
 	// anything observable actually moved (see consumeStream), which is what stops a
-	// repeated update for one step from atomically rewriting a byte-identical file.
-	// The assignment is asserted by a test; the comparison itself is asserted by
-	// nothing, and deleting it leaves the whole suite green, so treat that dedup as
-	// an optimization a later change can silently revert.
+	// repeated update for one step from rewriting the file. A rewrite would also move
+	// UpdatedAt and StderrOffset within the step, so the comparison is not only an
+	// optimization.
 	StepIndex int    `json:"step_index"`
 	StepType  string `json:"step_type,omitempty"`
 	// UpdatedAt is stamped on every rewrite: at supervisor start (the stream-json
@@ -133,6 +132,12 @@ type Progress struct {
 	// type changes. A repeated update for the same step does not touch it. The
 	// manager reports it as Status.ProgressUpdatedAt.
 	UpdatedAt time.Time `json:"updated_at"`
+	// StderrOffset is how many bytes of stderr the job had at this update. The manager
+	// looks for agy's idle notice only past it, so a notice from before the update is
+	// never reported (see Status.ReportedWait). An offset orders the two files without
+	// comparing clocks. Nil when it is not known: the start marker, a failed stat, or a
+	// supervisor that predates the field.
+	StderrOffset *int64 `json:"stderr_offset,omitempty"`
 }
 
 // WriteProgressDir atomically rewrites a job's progress file.

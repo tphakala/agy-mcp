@@ -296,15 +296,17 @@ type statusOutput struct {
 	// 320478. The other usage fields were not measured on their own.
 	NumTurns int          `json:"num_turns,omitempty" jsonschema:"how many prompts the conversation has taken, as reported by agy: a run counts as one turn however many steps it takes"`
 	Usage    *usageOutput `json:"usage,omitempty" jsonschema:"agy's token accounting for the whole conversation so far, not only this run: a run that continues a conversation (conversation_id or continue_latest) includes the earlier turns' tokens (measured for input_tokens and total_tokens)"`
-	// StepType answers "what is it doing" for a running job, which is the whole
+	// StepType is how far a running job got, as agy reports it, which is the whole
 	// point of polling one. It reaches the wire as well as the progress
 	// notification because Claude Code never surfaces notifications to the model.
 	Quota    *quotaSummaryOutput `json:"quota,omitempty" jsonschema:"agy quota per group as the server last read it (see agy_usage). Absent when the server has no recent reading; it never waits on agy to produce one"`
-	StepType string              `json:"step_type,omitempty" jsonschema:"what agy is doing right now (for example agent_response or a tool call); a hint that lags by up to one poll. A terminal job keeps the last step it recorded rather than clearing it, so read it as live progress only while state is running"`
+	StepType string              `json:"step_type,omitempty" jsonschema:"the type of the last step agy reported (for example agent_response or a tool call); a hint that lags by up to one poll. agy reports no step after a background command until that command ends (measured against agy 1.6.0), so the value can stay on the command while the agent works on something else. A terminal job keeps the last step it recorded rather than clearing it, so read it as live progress only while state is running"`
 	// StepIndex and ProgressUpdatedAt let a poller tell a moving run from a still
 	// one; see manager.Status.StepIndex and ProgressUpdatedAt.
-	StepIndex         *int   `json:"step_index,omitempty" jsonschema:"agy's index for the step it is on, from its event stream; absent until agy reports its first step. It is agy's numbering, not a count of steps. A value that differs from the previous poll shows the run moved on. A terminal job keeps the last index it recorded, so read it as live progress only while state is running"`
+	StepIndex         *int   `json:"step_index,omitempty" jsonschema:"agy's index for the last step it reported, from its event stream; absent until agy reports its first step. It is agy's numbering, not a count of steps. A value that differs from the previous poll shows the run moved on. A terminal job keeps the last index it recorded, so read it as live progress only while state is running"`
 	ProgressUpdatedAt string `json:"progress_updated_at,omitempty" jsonschema:"when agy-mcp last recorded a change in this job's progress, RFC3339 UTC: agy naming the conversation, or the step index or step type changing; before agy reports anything, when the job's supervisor started. It changes only on those events, so it stays the same for as long as one step lasts (a long tool call, or a long answer streamed as one step); an unchanged value is not on its own proof that the run is stuck. A terminal job keeps the last value recorded"`
+	// ReportedWait explains a step that does not change; see manager.Status.ReportedWait.
+	ReportedWait string `json:"reported_wait,omitempty" jsonschema:"what agy reported that it is waiting for, when the run has recorded no new step since that report. Present only while state is running. background_tasks: agy reported that its agent was idle and that it was waiting for background tasks. A healthy run that waits for a build reports the same, so this is not a sign that the run is stuck, and the agent may have resumed since without agy showing it. agy does not report every wait (a second wait in the same run was not reported), so absent does not mean that nothing is being waited for. This is how agy 1.6.0 behaved when measured. Treat a value you do not recognize as some other wait"`
 }
 
 // usageOutput mirrors agy's usage object on the wire. It is declared here rather
@@ -358,6 +360,7 @@ func toStatusOutput(st manager.Status) statusOutput {
 		Partial:        st.Partial,
 		NumTurns:       st.NumTurns,
 		StepType:       st.StepType,
+		ReportedWait:   st.ReportedWait,
 	}
 	out.StepIndex = st.StepIndex
 	if !st.ProgressUpdatedAt.IsZero() {
