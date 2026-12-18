@@ -118,6 +118,10 @@ func TestSupervisorLandsWholeChunkedResponseIntact(t *testing.T) {
 	if string(out) != answer {
 		t.Fatalf("out = %q, want the concatenation of every delta %q", out, answer)
 	}
+	// The stderr offset is taken from err, which this run leaves empty, not from out.
+	if p := readProgress(t, dir); p.StderrOffset == nil || *p.StderrOffset != 0 {
+		t.Errorf("progress = %+v, want stderr offset 0", p)
+	}
 	// The terminal result carries the whole answer too. Comparing it to the
 	// answer directly, not to out, keeps this check independent of the out
 	// assertion above, so a bug that corrupted both identically cannot satisfy

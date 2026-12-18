@@ -215,13 +215,13 @@ type Status struct {
 	// conversation, not for this run (see statusOutput in internal/mcptools).
 	NumTurns int
 	Usage    *streamjson.Usage
-	// StepType names the stream step the job is on, for progress reporting. It
-	// is a hint: empty until the first step arrives, and stale by up to one poll.
+	// StepType names the last stream step agy reported, for progress reporting. It
+	// is a hint: empty until the first step arrives, stale by up to one poll, and held
+	// on a background command until that command ends (see readReportedWait).
 	// It is read from progress.json before the exit-code sentinel is consulted,
-	// so a terminal job keeps the last step it recorded rather than clearing it;
-	// only a running job's is current.
+	// so a terminal job keeps the last step it recorded rather than clearing it.
 	StepType string
-	// StepIndex is agy's index for the step the job is on, from the same progress
+	// StepIndex is agy's index for the last step it reported, from the same progress
 	// read as StepType. It is nil until a step has been recorded (the supervisor's
 	// start marker and a conversation-id-only rewrite leave both index and type
 	// zero), so step 0 is distinct from "no step yet". A terminal job keeps the
@@ -232,7 +232,17 @@ type Status struct {
 	// changed. It does not advance while one step runs, however long. Zero when
 	// there is no readable progress file. A terminal job keeps the last value.
 	ProgressUpdatedAt time.Time
+	// ReportedWait is what agy reported, on stderr, that it is waiting for, with no
+	// step recorded since (see readReportedWait). It is set only alongside StateRunning,
+	// and empty when agy reported no such wait.
+	ReportedWait string
 }
+
+// WaitBackgroundTasks is the Status.ReportedWait value for agy's idle notice,
+// "root agent idle; waiting up to 4m0s for 1 background task(s)" (MEASURED against
+// agy 1.6.0; matchesBackgroundAbort cites earlier versions). A progress notification
+// spells a value out after "waiting for", underscores as spaces.
+const WaitBackgroundTasks = "background_tasks"
 
 // Status derives a job's status from the on-disk store.
 func (m *Manager) Status(id string) (Status, error) {
@@ -262,7 +272,8 @@ func (m *Manager) Status(id string) (Status, error) {
 	// stream supplies them, and none of them may be read as "the run has begun
 	// reporting"; ProgressUpdatedAt is present from that first write and holds
 	// the supervisor's start time until the stream moves.
-	if prog, ok := jobstore.ReadProgressDir(dir); ok {
+	prog, ok := jobstore.ReadProgressDir(dir)
+	if ok {
 		if st.ConversationID == "" {
 			st.ConversationID = prog.ConversationID
 		}
@@ -280,6 +291,7 @@ func (m *Manager) Status(id string) (Status, error) {
 	// No sentinel: decide running vs interrupted.
 	if m.processAlive(meta) {
 		st.State = StateRunning
+		st.ReportedWait = readReportedWait(dir, prog.StderrOffset)
 		return st, nil
 	}
 	// The supervisor may have written the sentinel and exited between the two
@@ -1653,6 +1665,48 @@ func matchesBackgroundAbort(stderr string) bool {
 	return idleWaiting && killedAtExit
 }
 
+// reportedWaitScanBytes is how much stderr readReportedWait reads past the last
+// recorded step, as much as backgroundMarkerScanBytes allows for the same notice on a
+// finished job. A notice further on is missed, which bounds a status poll however much
+// stderr a run writes.
+const reportedWaitScanBytes = 64 << 10
+
+// readReportedWait returns WaitBackgroundTasks when agy's idle notice is on stderr
+// past stderrOffset, the size stderr had at the last recorded step.
+//
+// It says what agy reported, not what agy is doing now. MEASURED against agy 1.6.0:
+// nothing on stderr says that the agent resumed, and the stream reports no step after
+// a background command until that command ends, so an agent woken by another task
+// works unseen. The notice was not printed again when the agent went idle a second
+// time with a task from the first wait still running, so that wait is missed. Other
+// lines may follow the notice.
+//
+// All three phrases are required, which is stricter than matchesBackgroundAbort: a
+// false match here would state something agy did not say.
+func readReportedWait(dir string, stderrOffset *int64) string {
+	if stderrOffset == nil {
+		return ""
+	}
+	for line := range strings.Lines(readStderrAt(dir, *stderrOffset, reportedWaitScanBytes)) {
+		if lineHasAll(line, "root agent idle", "waiting", "background task") {
+			return WaitBackgroundTasks
+		}
+	}
+	return ""
+}
+
+// readStderrAt returns up to n bytes of the job's stderr from offset off, or "" when
+// it cannot be read.
+func readStderrAt(dir string, off, n int64) string {
+	f, err := os.Open(jobstore.ErrPath(dir))
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	b, _ := io.ReadAll(io.NewSectionReader(f, off, n)) // keeps what was read before an error
+	return string(b)
+}
+
 // classifyAgyError maps an error message agy produced (a terminal ERROR
 // payload, or the text readStderrCopy returns to classify) to a failure reason. A
 // provider quota, rate-limit or AI credits wall is the one case treated as
@@ -1695,13 +1749,7 @@ func startupErrorIndex(s string) int {
 // agy 1.6.0), and its length has no bound: a 10 KB schema with a wrong type on every
 // field made it 87 KB long. A head that cannot be read counts as holding none.
 func headHoldsStartupError(dir string) bool {
-	f, err := os.Open(jobstore.ErrPath(dir))
-	if err != nil {
-		return false
-	}
-	defer func() { _ = f.Close() }()
-	head, _ := io.ReadAll(io.LimitReader(f, errTailBytes))
-	return startupErrorIndex(string(head)) >= 0
+	return startupErrorIndex(readStderrAt(dir, 0, errTailBytes)) >= 0
 }
 
 // withoutRequestErrors drops the parts of msg where agy refuses a value the caller

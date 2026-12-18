@@ -25,16 +25,17 @@ func TestStatusOutputStepProgress(t *testing.T) {
 	got := marshal(manager.Status{
 		State:             manager.StateRunning,
 		StepIndex:         new(0),
+		ReportedWait:      manager.WaitBackgroundTasks,
 		ProgressUpdatedAt: time.Date(2026, 12, 15, 10, 0, 0, 500_000_000, time.UTC),
 	})
-	for _, want := range []string{`"step_index":0`, `"progress_updated_at":"2026-12-15T10:00:00Z"`} {
+	for _, want := range []string{`"step_index":0`, `"progress_updated_at":"2026-12-15T10:00:00Z"`, `"reported_wait":"background_tasks"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output %s lacks %s", got, want)
 		}
 	}
 
 	got = marshal(manager.Status{State: manager.StateRunning})
-	for _, key := range []string{`"step_index"`, `"progress_updated_at"`} {
+	for _, key := range []string{`"step_index"`, `"progress_updated_at"`, `"reported_wait"`} {
 		if strings.Contains(got, key) {
 			t.Errorf("output %s carries %s before agy reported anything", got, key)
 		}
@@ -66,6 +67,17 @@ func TestProgressMessage(t *testing.T) {
 				ProgressUpdatedAt: now.Add(-7 * time.Second),
 			},
 			want: "job j running (1m5s): agent_response, step 52, progress updated 7s ago",
+		},
+		{
+			name: "reported wait",
+			st: manager.Status{
+				Elapsed:           4 * time.Minute,
+				StepType:          "tool",
+				StepIndex:         new(2),
+				ProgressUpdatedAt: now.Add(-232 * time.Second),
+				ReportedWait:      manager.WaitBackgroundTasks,
+			},
+			want: "job j running (4m0s): tool, step 2, progress updated 3m52s ago, agy reported waiting for background tasks",
 		},
 		{
 			name: "step type only",

@@ -3,11 +3,13 @@ package supervisor
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
 	"github.com/tphakala/agy-mcp/v2/internal/streamjson"
@@ -20,7 +22,7 @@ func consume(t *testing.T, stream string) (dir string, out *bytes.Buffer, oc str
 	t.Helper()
 	dir = t.TempDir()
 	out = &bytes.Buffer{}
-	oc = consumeStream(dir, strings.NewReader(stream), out)
+	oc = consumeStream(dir, strings.NewReader(stream), out, nil)
 	return dir, out, oc
 }
 
@@ -234,5 +236,67 @@ func TestPersistWritesNoResultFileWhenNoneReached(t *testing.T) {
 	}
 	if errBuf.Len() != 0 {
 		t.Fatalf("stderr = %q, want nothing for a clean partial run", errBuf.String())
+	}
+}
+
+// readerFunc runs a function when the stream reaches it, and yields no bytes.
+type readerFunc func() error
+
+func (f readerFunc) Read([]byte) (int, error) {
+	if err := f(); err != nil {
+		return 0, err
+	}
+	return 0, io.EOF
+}
+
+// TestConsumeStreamRecordsStderrOffset pins that each recorded step carries the size
+// stderr had at that moment, so text agy wrote before the step is not read as written
+// after it, and that a repeated update of one step leaves the record alone.
+func TestConsumeStreamRecordsStderrOffset(t *testing.T) {
+	dir := t.TempDir()
+	// Write-only, as the supervisor opens it.
+	errF, err := os.OpenFile(jobstore.ErrPath(dir), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = errF.Close() }()
+	const notice = "root agent idle; waiting up to 4m0s for 1 background task(s)\n"
+	progress := func() (offset int64, updated time.Time) {
+		t.Helper()
+		p := readProgress(t, dir)
+		if p.StderrOffset == nil {
+			t.Fatal("progress carries no stderr offset")
+		}
+		return *p.StderrOffset, p.UpdatedAt
+	}
+	var toolStepAt time.Time
+	stream := io.MultiReader(
+		strings.NewReader(`{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool"}}`+"\n"),
+		readerFunc(func() error {
+			var got int64
+			if got, toolStepAt = progress(); got != 0 {
+				t.Errorf("offset = %d after the tool step, want 0: stderr was empty", got)
+			}
+			_, err := errF.WriteString(notice)
+			return err
+		}),
+		strings.NewReader(`{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool"}}`+"\n"),
+		readerFunc(func() error {
+			if got, at := progress(); got != 0 || !at.Equal(toolStepAt) {
+				t.Errorf("progress = (%d, %v) after the same step again, want it unchanged (0, %v)", got, at, toolStepAt)
+			}
+			return nil
+		}),
+		strings.NewReader(`{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response"}}`+"\n"),
+	)
+	consumeStream(dir, stream, io.Discard, errF)
+	if got, _ := progress(); got != int64(len(notice)) {
+		t.Errorf("offset = %d after the next step, want %d: the notice came before it", got, len(notice))
+	}
+
+	// Unknown is not zero: zero would report a notice from before the step.
+	noErrDir, _, _ := consume(t, `{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool"}}`+"\n")
+	if p := readProgress(t, noErrDir); p.StderrOffset != nil {
+		t.Errorf("offset = %d without a stderr file, want none", *p.StderrOffset)
 	}
 }

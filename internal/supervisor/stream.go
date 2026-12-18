@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
@@ -32,8 +33,9 @@ type streamOutcome struct {
 // cancelled or time out at any point and both must survive that:
 //
 //   - progress.json, so the manager can report the conversation id (carried by
-//     the init event, which arrives before any model work) and the current step
-//     while the job is still running.
+//     the init event, which arrives before any model work) and the last step
+//     while the job is still running. Each update also records how much stderr
+//     errF, the file agy writes it to, held at that moment.
 //   - out, which accumulates the assistant's text. It is the fallback the
 //     manager reports as a partial result when no terminal event ever arrives.
 //     Only agent_response deltas contribute: agy's stream carries no thinking
@@ -44,7 +46,7 @@ type streamOutcome struct {
 //
 // The terminal result is returned rather than written here, so the caller can
 // order it against the exit-code sentinel.
-func consumeStream(jobDir string, r io.Reader, out io.Writer) streamOutcome {
+func consumeStream(jobDir string, r io.Reader, out io.Writer, errF *os.File) streamOutcome {
 	var oc streamOutcome
 	sr := streamjson.NewReader(r)
 	var prog jobstore.Progress
@@ -67,8 +69,9 @@ func consumeStream(jobDir string, r io.Reader, out io.Writer) streamOutcome {
 				// Only rewrite when something a reader can observe actually moved.
 				// The conversation branch above already guards this way; without the
 				// same guard here, a repeated update for one step (agy stamps its id
-				// on every event, and a step can report more than one state) rewrites
-				// a byte-identical file, and each rewrite is a full atomic replace.
+				// on every event, and a step can report more than one state) would move
+				// UpdatedAt and StderrOffset within the step, with a full atomic
+				// replace each time.
 				if su.StepIndex != prog.StepIndex || su.StepType != prog.StepType {
 					prog.StepIndex = su.StepIndex
 					prog.StepType = su.StepType
@@ -111,6 +114,7 @@ func consumeStream(jobDir string, r io.Reader, out io.Writer) streamOutcome {
 		}
 		if changed {
 			prog.UpdatedAt = time.Now().UTC()
+			prog.StderrOffset = sizeOf(errF)
 			// Best effort for the same reason: progress is a hint the manager treats
 			// as absent when unreadable, never a correctness gate.
 			_ = jobstore.WriteProgressDir(jobDir, prog)
@@ -118,6 +122,15 @@ func consumeStream(jobDir string, r io.Reader, out io.Writer) streamOutcome {
 	}
 	oc.malformed = sr.Malformed()
 	return oc
+}
+
+// sizeOf returns the size of f, or nil when it cannot be read.
+func sizeOf(f *os.File) *int64 {
+	fi, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	return new(fi.Size())
 }
 
 // persist writes the terminal result to the job directory and notes any skipped

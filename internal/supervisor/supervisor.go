@@ -382,7 +382,7 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 	// job reported as running for good. Draining concurrently keeps Wait, the hard
 	// timeout and the sentinel on a path no descendant can block.
 	drained := make(chan streamOutcome, 1)
-	go func() { drained <- consumeStream(jobDir, pr, outF) }()
+	go func() { drained <- consumeStream(jobDir, pr, outF, errF) }()
 
 	waitErr := cmd.Wait()
 	close(done)
