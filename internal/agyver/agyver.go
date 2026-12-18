@@ -132,7 +132,10 @@ import (
 // file is not measured, and the floor stays put on the same reasoning.
 //
 // Later releases up to 1.5.16 were read against the flags and output agy-mcp
-// consumes, and none raises the floor. These touch behaviour a caller can see:
+// consumes. For 1.5.17 to 1.6.0 the changelog was searched for entries on them,
+// and agy 1.6.0 was run on Linux through the stream, timeout, cancel, isolated,
+// json_schema and quota shapes (issue #285). None raises the floor. These touch
+// behaviour a caller can see:
 //   - 1.3.4 made an unknown --agent fail the run before any model call (exit 1,
 //     an ERROR result naming the available agents; MEASURED against agy 1.4.6).
 //     Below 1.3.4 agy runs its default agent instead (changelog), which agy-mcp
@@ -205,10 +208,10 @@ import (
 //   - 1.5.10 waits and retries when the model API asks for a retry delay of up
 //     to 4 minutes, where it used to stop the turn on a delay over 30 seconds,
 //     and stops at once on spend-cap, prepaid-balance and weekly quota errors.
-//     It also waits up to 10 minutes, not 5, on a silent model response before
-//     treating it as stalled (changelog). agy-mcp has no idle watchdog of its
-//     own, so such a wait counts against the job's timeout like any other time
-//     the run takes.
+//     Until 1.5.26 it also waits up to 10 minutes, not 5, on a silent model
+//     response before treating it as stalled (changelog).
+//     agy-mcp has no idle watchdog of its own, so such a wait counts against the
+//     job's timeout like any other time the run takes.
 //   - 1.5.11 makes /usage exit 2 in -p runs under a GEMINI_API_KEY sign-in,
 //     which has no account quota (changelog; NOT MEASURED). agy_usage then
 //     returns the probe's error, and priority optional does not refuse a run
@@ -224,6 +227,13 @@ import (
 //     last_conversations.json cache, not that store.
 //   - 1.5.16 added -r and --resume as aliases for --conversation (changelog);
 //     agy-mcp keeps passing --conversation, which agy 1.5.16 still accepts.
+//   - 1.5.20 made a headless run with an unknown --conversation id fail instead of
+//     starting a new conversation (changelog). isUnknownConversation in
+//     internal/manager matches that error and records its MEASURED shape.
+//   - 1.5.26 restored the 5 minute wait on a silent model response (changelog).
+//   - 1.6.0 added `agy server` (changelog), a shared server that can resume
+//     interrupted headless runs; doc/runs.md (Conversations) records what was
+//     MEASURED.
 //
 // The facts about agy releases are from agy's own changelog (run
 // `agy changelog`), except where a line is marked MEASURED; the 1.1.15 line

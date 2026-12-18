@@ -64,11 +64,11 @@ These choose the directories the agent works in and the project rules it loads. 
 
 ### `conversation_id` and `continue_latest`
 
-These continue an earlier thread. They are mutually exclusive: setting `continue_latest` true alongside a `conversation_id` is an error. See [Conversations](runs.md#conversations).
+These continue an earlier thread. They are mutually exclusive: setting `continue_latest` true alongside a `conversation_id` is an error. See [Conversations](runs.md#conversations), including what happens [when agy does not have the conversation](runs.md#when-agy-does-not-have-the-conversation).
 
 ### `timeout` and `wait`
 
-`timeout` limits the whole job. It is a Go duration, and a value above 24h is rejected outright. On expiry the job normally ends in state `failed` with `failure_reason: timeout`, because agy-mcp kills the agy process tree. If agy's own `--print-timeout` fires first, agy stops the turn itself and any text it had comes back as a `partial` result.
+`timeout` limits the whole job. It is a Go duration, and a value above 24h is rejected outright. On expiry the job normally ends in state `failed` with `failure_reason: timeout`, because agy-mcp kills the agy process tree. If agy's own `--print-timeout` fires first, agy stops the turn itself and any text it had comes back as a `partial` result. Either way, [agy's shared server can resume the run](runs.md#agys-shared-server-can-resume-a-stopped-run) if it is started later.
 
 `wait` (on `agy_run_sync` and `agy_wait`) limits only the inline wait, never the job. It defaults to 90s and is silently clamped to that same ceiling. The ceiling is kept below the roughly 120s per-call timeout common MCP clients (Claude Code included) impose, so a still-running result reaches the caller inline instead of being lost to a client-synthesized timeout. Set `AGY_MCP_SYNC_WAIT_CAP` to raise or lower it for a client with a different limit.
 
@@ -90,7 +90,7 @@ Supply one when a transport failure could leave it ambiguous whether the run sta
 
 Cancelling an `agy_wait` or `agy_run_sync` call ends the wait, not the job: the job keeps running under its supervisor, and `agy_cancel` is what stops it. A cancelled call answers with an error naming the `job_id`, unless its last status read came first: then it returns that read's result (the outcome of a finished job, or the still-running result when the wait ran out at the same time); but a stdio session at MCP protocol 2026-07-28 gets no response to a call it cancelled (MEASURED against go-sdk 1.9.0), so the caller may never see that error. To keep a way back to the job, pass `idempotency_key` on `agy_run_sync`: repeating the call with the same key and request returns the same job instead of starting another. Progress notifications, when the client asks for them, also carry the `job_id`, and once agy reports a step, its type, its index and how long ago progress last changed. A call that is already cancelled when it reads the job's outcome does not record the `collected` marker, even when it returns that outcome, so it does not suppress a [completion wake](claude-code.md#jobs-that-do-not-wake).
 
-`agy_cancel` is asynchronous, so it usually returns `running` and the job settles to `cancelled` a moment later.
+`agy_cancel` is asynchronous, so it usually returns `running` and the job settles to `cancelled` a moment later. It stops the job but keeps the conversation, which [agy's shared server can resume](runs.md#agys-shared-server-can-resume-a-stopped-run) if it is started later.
 
 ## `list_models`
 

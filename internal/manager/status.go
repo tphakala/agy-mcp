@@ -151,6 +151,12 @@ type Status struct {
 	// FailureReason or Error; the tool layer turns it into recovery advice. Set
 	// only alongside StateFailed and ReasonAgyError.
 	SignInRequired bool
+	// UnknownConversation reports that agy's error payload says it has no
+	// conversation with the id the run asked to continue (issue #285). It is a
+	// fact about the payload, so a cancel or timeout that lands just after agy
+	// wrote it keeps the flag. It never changes State, FailureReason or Error; the
+	// tool layer turns it into recovery advice.
+	UnknownConversation bool
 	// ActionDenied reports that agy's clean-exit (or recovered) result payload
 	// carried non-empty denied_actions (issue #244). Set only alongside
 	// StateFailed and ReasonAgyError by markDeniedActions; it never changes the
@@ -392,22 +398,10 @@ func (m *Manager) statusFromExitCode(dir string, meta jobstore.Meta, st Status, 
 		// The stderr text is classified before its AGY_ERROR reduction: the
 		// reduction removes the short_error wording the matcher reads (issue #205).
 		st.FailureReason = classifyAgyError(classifyText)
-		// agy's structured stderr line supplies the retryable verdict and can
-		// promote the reason to quota_exhausted (issue #183). A SUCCESS payload
-		// means agy vouched for the turn in band, so a stray line is not attached
-		// to it. The same condition covers the sign-in check, which only flags an
-		// agy_error that is still one after that promotion (issues #214, #228). A
-		// pre-1.1.28 print-timeout expiry arrives as an ERROR payload (issue
-		// #192), so its relabelling sits between the two: it only touches an
-		// agy_error that survived the promotion, and the sign-in check then skips it.
-		// From agy 1.5.0 the expiry is an ERROR payload at exit 3 that names itself
-		// in finished_reason; markFinishedPrintTimeout relabels it ahead of the
-		// legacy relabel, and the sign-in check then skips it too.
+		// A SUCCESS payload means agy vouched for the turn in band, so a stray
+		// stderr line is not attached to it.
 		if !hasResult || res.Status != streamjson.StatusSuccess {
-			st = applyAgyError(dir, st)
-			st = markFinishedPrintTimeout(dir, st, res)
-			st = markLegacyPrintTimeout(meta, st, res)
-			st = markSignInRequired(dir, st, res.Error)
+			st = refineAgyError(dir, meta, st, res)
 		}
 	}
 	// Every non-zero exit is a run cut short: a cancel, a timeout, a crash, an
@@ -427,6 +421,7 @@ func (m *Manager) statusFromExitCode(dir string, meta jobstore.Meta, st Status, 
 	// carry the id (and the accounting) from any payload that did get written.
 	if hasResult {
 		st = carryResultMetadata(st, res)
+		st.UnknownConversation = isUnknownConversation(meta, res)
 	}
 	return st
 }
@@ -792,6 +787,7 @@ func cleanExitWithoutPayload(dir string, meta jobstore.Meta, st Status) Status {
 // is read the same way here as on every other terminal path.
 func applyResult(dir string, meta jobstore.Meta, st Status, res streamjson.Result) Status {
 	st = carryResultMetadata(st, res)
+	st.UnknownConversation = isUnknownConversation(meta, res)
 	strictSchema := argsSelectJSONSchema(meta.Args)
 	switch {
 	case res.Status == streamjson.StatusError:
@@ -805,16 +801,9 @@ func applyResult(dir string, meta jobstore.Meta, st Status, res streamjson.Resul
 			// reporting a failure with a blank cause.
 			st.Error = "agy reported an error without a message"
 		}
-		// agy's structured stderr line can promote this to quota_exhausted and
-		// supplies the retryable verdict (issue #183). Every caller reaches here
-		// with a payload, which the supervisor writes only after agy was reaped, so
-		// stderr is final. The agy 1.5 finished_reason relabelling
-		// (markFinishedPrintTimeout) and the pre-1.1.28 print-timeout relabelling
-		// follow it, in that order, for the reasons given in statusFromExitCode.
-		st = applyAgyError(dir, st)
-		st = markFinishedPrintTimeout(dir, st, res)
-		st = markLegacyPrintTimeout(meta, st, res)
-		st = markSignInRequired(dir, st, res.Error)
+		// Every caller reaches here with a payload, which the supervisor writes only
+		// after agy was reaped, so the stderr this reads is final.
+		st = refineAgyError(dir, meta, st, res)
 	case res.Status == streamjson.StatusSuccess:
 		if schemaSuccessWithoutOutput(meta, res) {
 			st.State = StateFailed
@@ -1441,6 +1430,41 @@ func markSignInRequired(dir string, st Status, payloadErr string) Status {
 	return st
 }
 
+// refineAgyError refines a status already classified from agy's message. Both
+// paths that report agy's own failure go through it, so they cannot drift.
+//
+// The order matters. agy's structured stderr line supplies the retryable verdict
+// and can promote the reason to quota_exhausted (issue #183). A print-timeout
+// expiry arrives as an ERROR payload: from agy 1.5.0 it names itself in
+// finished_reason (markFinishedPrintTimeout), before agy 1.1.28 it did not
+// (markLegacyPrintTimeout, issue #192). The sign-in check (issues #214, #228)
+// comes last, because it flags only an agy_error that is still one after the
+// steps above.
+func refineAgyError(dir string, meta jobstore.Meta, st Status, res streamjson.Result) Status {
+	st = applyAgyError(dir, st)
+	st = markFinishedPrintTimeout(dir, st, res)
+	st = markLegacyPrintTimeout(meta, st, res)
+	return markSignInRequired(dir, st, res.Error)
+}
+
+// isUnknownConversation reports whether agy's payload says it has no conversation
+// with the id the run asked to continue (issue #285), whether the caller passed
+// that id or continue_latest took it from agy's cache.
+//
+// MEASURED against agy 1.6.0: exit 1, an ERROR payload whose whole error is
+// `conversation "<id>" not found` with the id quoted as Go's %q quotes it, and no
+// AGY_ERROR line. agy fails a headless run on an unknown --conversation since
+// 1.5.20; before that it started a new conversation (changelog).
+//
+// The error must be exactly that text around the id in meta, which only a
+// continuation sets, so a fresh run or an error that merely mentions a
+// conversation does not match. A miss (reworded text, or no payload) leaves the
+// other advice in place.
+func isUnknownConversation(meta jobstore.Meta, res streamjson.Result) bool {
+	return meta.ConversationID != "" && res.Status == streamjson.StatusError &&
+		res.Error == fmt.Sprintf("conversation %q not found", meta.ConversationID)
+}
+
 // lineHasAll reports whether line contains every one of phrases, ignoring case.
 func lineHasAll(line string, phrases ...string) bool {
 	l := strings.ToLower(line)
@@ -1618,31 +1642,35 @@ func matchesBackgroundAbort(stderr string) bool {
 // ReasonAgyError, so it never has to name the structural reasons (timeout,
 // spawn-fail, interrupted) that their own branches already know.
 func classifyAgyError(msg string) string {
-	if isQuotaError(withoutUnknownAgentLines(msg)) {
+	if isQuotaError(withoutUnknownNameLines(msg)) {
 		return ReasonQuotaExhausted
 	}
 	return ReasonAgyError
 }
 
-// withoutUnknownAgentLines drops each line of msg that is agy's unknown-agent
-// error, so the quota check does not read it. agy lists the available agents in
-// that line, so an agent whose name carries a quota word (say quota-watcher)
-// would otherwise turn any agent typo into ReasonQuotaExhausted, telling the
-// caller to wait for a reset that never comes.
+// withoutUnknownNameLines drops each line of msg that is agy's unknown-agent or
+// unknown-conversation error, so the quota check does not read the names in it.
+// Otherwise a quota word there would turn a typo into ReasonQuotaExhausted, telling
+// the caller to wait for a reset that never comes. Reworded text stops being
+// excluded, which is never a new match.
 //
-// MEASURED against agy 1.4.6 with four agents configured, one named
-// quota-watcher: the payload error is one line, `unknown agent "<name>"
-// (available: <agents>)`, and the stderr line is `error: ` followed by that
-// text; errorSummary prefixes `exit 1: `. agy has failed an unknown --agent
-// this way since 1.3.4 (changelog); an older agy runs its default agent
-// (changelog). Reworded text stops being excluded, which is today's
-// behaviour, never a new match.
-func withoutUnknownAgentLines(msg string) string {
+// The unknown-agent error lists the available agents, so an agent called
+// quota-watcher is enough. MEASURED against agy 1.4.6 with four agents configured:
+// the payload error is one line, `unknown agent "<name>" (available: <agents>)`,
+// and the stderr line is `error: ` followed by that text; errorSummary prefixes
+// `exit 1: `. agy has failed an unknown --agent this way since 1.3.4 (changelog);
+// an older agy runs its default agent (changelog).
+//
+// The unknown-conversation error quotes the requested id (issue #285), in the shape
+// isUnknownConversation records. MEASURED against agy 1.6.0 with the id
+// quota-review.
+func withoutUnknownNameLines(msg string) string {
 	var b strings.Builder
 	for line := range strings.Lines(msg) {
-		if !lineHasAll(line, `unknown agent "`, "(available:") {
-			b.WriteString(line)
+		if lineHasAll(line, `unknown agent "`, "(available:") || lineHasAll(line, `conversation "`, `" not found`) {
+			continue
 		}
+		b.WriteString(line)
 	}
 	return b.String()
 }

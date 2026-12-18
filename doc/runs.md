@@ -73,6 +73,12 @@ agy names the conversation in the `init` event of its stream, about a second aft
 
 `agy_run_sync` does not add that wait, which keeps its `wait` cap honest: it takes the id from the status it is already polling. A `wait` shorter than agy's init latency therefore returns an empty `conversation_id`, which `agy_status` supplies.
 
+### When agy does not have the conversation
+
+From agy 1.5.20 a run that asks for a conversation agy does not have fails; an older agy starts a new conversation instead (agy changelog). MEASURED against agy 1.6.0 on Linux, it exits 1 with `conversation "<id>" not found`. agy-mcp reports `failure_reason: agy_error`, and `recovery` says to start a fresh run with neither `conversation_id` nor `continue_latest` and to restate the context.
+
+`continue_latest` can fail the same way, because it takes the id from agy's cache of the latest conversation per directory. `agy conversations clean <id>` deletes a conversation but leaves its id in that cache, so `continue_latest` in that directory fails until one fresh run there replaces the entry (MEASURED against agy 1.6.0 on Linux). `list_sessions` reads the same cache, so it can list the deleted id until then.
+
 ### Concurrency
 
 **Fresh runs are not serialized.** Any number of them can run in one directory at the same time, bounded only by the global concurrency cap. They share one working tree, so concurrent runs that edit files edit the same ones.
@@ -87,6 +93,14 @@ Two caveats apply to continuations only. Fresh runs take no lock and are unaffec
 
 - On Linux and macOS, `AGY_MCP_STATE_DIR` must live on a local filesystem that supports `flock` (not NFS, where `flock` may be a no-op or fail). A continuation is refused rather than started if the lock cannot be taken, so cross-process exclusion can never silently lapse.
 - While the server process is down for a restart, there is a brief window before it re-takes the locks for jobs whose supervisor outlived it. A sibling process that continues the same conversation in that window is not blocked. The in-process gate is always restored at startup, so the gap is limited to the restart window itself.
+
+### agy's shared server can resume a stopped run
+
+`agy_cancel` and a timeout end the agy process, but the conversation stays in agy's store. agy 1.6.0 added a shared server, off by default (agy changelog), which resumes interrupted conversations when it starts. MEASURED against agy 1.6.0 on Linux: `agy server start`, and `agy agentview`, which starts that server itself, resumed interrupted headless runs and ran their shell commands again. That covered runs stopped by `agy_cancel`, by agy-mcp's timeout, by agy's own `--print-timeout` and by `SIGKILL`. The server keeps running after `agentview` exits, until `agy server stop`.
+
+agy-mcp has no control over this: the resumed work runs outside the job, whose state stays `cancelled` or `failed`.
+
+To make sure a stopped run stays stopped, delete its conversation on the host with `agy conversations clean <conversation_id>`; no conversation deleted that way was resumed in those measurements. The price is the thread: the conversation [can no longer be continued](#when-agy-does-not-have-the-conversation), so do this only for work you do not want to carry on.
 
 ## Slow startup
 

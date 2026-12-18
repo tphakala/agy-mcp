@@ -79,6 +79,11 @@ const (
 // timed out".
 const signInStderr = "Error: authentication required. Run 'agy' to log in.\nerror: authentication failed or timed out\n"
 
+// unknownC1Error is the whole payload error of a run told to continue
+// conversation c1 when agy has none with that id (issue #285). The wording is
+// MEASURED against agy 1.6.0, where the id was a UUID.
+const unknownC1Error = `conversation "c1" not found`
+
 // signInURLStderr is the 7-line stderr of a print-mode run on an empty config
 // directory with no stored sign-in (issue #228), as MEASURED against agy 1.4.8
 // and 1.5.16: exit 1 after agy's 60s OAuth wait, with an ERROR payload carrying
@@ -183,6 +188,9 @@ func TestClassifyAgyError(t *testing.T) {
 		"Individual quota reached (available: 0 requests)",                                           // quota, only "(available:"
 		"rate limit hit, unknown agent \"x\" in pool",                                                // rate limit, only the unknown-agent phrase
 		"provider returned a rate limit response\nunknown agent \"revew\" (available: fact-checker)", // rate limit, before the unknown-agent line
+		// The unknown-conversation exclusion needs both of its phrases too.
+		"conversation \"c1\": rate limit exceeded",    // rate limit, only the conversation phrase
+		"model \"x\" not found: quota reached for it", // quota, only the not-found phrase
 	}
 	for _, msg := range quota {
 		if got := classifyAgyError(msg); got != ReasonQuotaExhausted {
@@ -899,6 +907,7 @@ type terminalCase struct {
 	code int
 	// res is the terminal payload; nil means the run never reached one.
 	res         *streamjson.Result
+	continues   string // conversation the run was asked to continue, "" for a fresh run
 	out         string // streamed text on disk, "" writes no out file
 	errFile     string // captured stderr, "" writes no err file
 	args        []string
@@ -919,6 +928,9 @@ type terminalCase struct {
 	// wantSignIn is asserted on every row, so no path can gain the sign-in flag
 	// unnoticed.
 	wantSignIn bool
+	// wantUnknownConv is asserted on every row, so no path can gain the
+	// unknown-conversation flag unnoticed.
+	wantUnknownConv bool
 	// wantActionDenied is asserted on every row, so no path can gain the
 	// action-denied flag unnoticed.
 	wantActionDenied bool
@@ -1652,6 +1664,75 @@ func terminalCases() []terminalCase {
 			wantState: StateFailed, wantErrSub: "exceeded its timeout", noErrSub: "accounts.google.com",
 			wantReason: ReasonTimeout, wantSignIn: false,
 		}, {
+			// MEASURED against agy 1.6.0 (issue #285): the id agy does not have is
+			// echoed in the payload and quoted in its error, and stderr carries no
+			// AGY_ERROR line.
+			name: "an unknown conversation keeps agy_error and is flagged for recovery advice",
+			code: 1, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1", FinishedReason: "error"},
+			errFile:   "error: " + unknownC1Error + "\n",
+			wantState: StateFailed, wantErrSub: unknownC1Error, wantReason: ReasonAgyError, wantConvID: "c1",
+			wantUnknownConv: true,
+		}, {
+			// The same payload read by applyResult, which is also how a job whose
+			// supervisor died before writing the sentinel is classified.
+			name: "an unknown conversation is flagged from the payload without a non-zero exit",
+			code: 0, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1", FinishedReason: "error"},
+			wantState: StateFailed, wantErrSub: unknownC1Error, wantReason: ReasonAgyError, wantConvID: "c1",
+			wantUnknownConv: true,
+		}, {
+			// The payload's own conversation id is not proof of a continuation: this
+			// run asked for none, so telling it to drop conversation_id would be wrong
+			// advice. Exit 0, because applyResult takes the payload's id into the
+			// status before the check.
+			name:      "a fresh run whose error names its own conversation is not flagged",
+			code:      0,
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1"},
+			wantState: StateFailed, wantErrSub: unknownC1Error, wantReason: ReasonAgyError, wantConvID: "c1",
+		}, {
+			// MEASURED against agy 1.6.0: the id is quoted as Go's %q does.
+			name: "an unknown conversation id that needs escaping is flagged",
+			code: 1, continues: `"c1"`,
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: `conversation "\"c1\"" not found`, ConversationID: `"c1"`},
+			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: `"c1"`,
+			wantUnknownConv: true,
+		}, {
+			// MEASURED against agy 1.6.0. The payload error is classified on one path and
+			// the stderr line on the other, so the next row drops the payload.
+			name: "an unknown conversation id that holds a quota word stays agy_error",
+			code: 1, continues: "quota-review",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: `conversation "quota-review" not found`, ConversationID: "quota-review"},
+			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: "quota-review",
+			wantUnknownConv: true,
+		}, {
+			name: "an unknown conversation id that holds a quota word stays agy_error from stderr alone",
+			code: 1, continues: "quota-review",
+			errFile:   `error: conversation "quota-review" not found` + "\n",
+			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: "quota-review",
+		}, {
+			name:      "a fresh run is not flagged for an empty id",
+			code:      1,
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: `conversation "" not found`},
+			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError,
+		}, {
+			// agy answered before the kill landed, so continuing the id cannot work.
+			name: "a cancel just after agy reported an unknown conversation keeps the flag",
+			code: jobstore.ExitSIGTERM, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1"},
+			wantState: StateCancelled, wantConvID: "c1", wantUnknownConv: true,
+		}, {
+			name: "a timeout just after agy reported an unknown conversation keeps the flag",
+			code: jobstore.ExitTimeout, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1"},
+			wantState: StateFailed, wantErrSub: "exceeded its timeout", wantReason: ReasonTimeout, wantConvID: "c1",
+			wantUnknownConv: true,
+		}, {
+			name: "a longer error that quotes the unknown-conversation text is not flagged",
+			code: 1, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: "tool failed: " + unknownC1Error, ConversationID: "c1"},
+			wantState: StateFailed, wantErrSub: unknownC1Error, wantReason: ReasonAgyError, wantConvID: "c1",
+		}, {
 			// The sign-in notice counts only in the last errTailBytes, like the
 			// print-timeout notice; an older one with more than that after it does not
 			// flag this run.
@@ -1829,7 +1910,7 @@ func stageTerminalJob(t *testing.T, tc terminalCase) Status {
 	m := newManager(t, managerOpts{})
 	dir, err := m.store.Create(jobstore.Meta{
 		ID: "j", StartedAt: time.Now().Add(-tc.ranFor), BootID: readBootID(), Args: tc.args,
-		Timeout: tc.timeout,
+		Timeout: tc.timeout, ConversationID: tc.continues,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1904,6 +1985,9 @@ func assertTerminalStatus(t *testing.T, st Status, tc terminalCase) {
 	}
 	if st.SignInRequired != tc.wantSignIn {
 		t.Errorf("sign_in_required = %v, want %v", st.SignInRequired, tc.wantSignIn)
+	}
+	if st.UnknownConversation != tc.wantUnknownConv {
+		t.Errorf("unknown_conversation = %v, want %v", st.UnknownConversation, tc.wantUnknownConv)
 	}
 	if st.ActionDenied != tc.wantActionDenied {
 		t.Errorf("action_denied = %v, want %v", st.ActionDenied, tc.wantActionDenied)
