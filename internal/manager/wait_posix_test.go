@@ -553,6 +553,7 @@ func TestContinueLatestUnknownConversation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartJob: %v", err)
 	}
+	deferJobDone(t, m, job.ID)
 	st, terminal, err := m.WaitTerminal(t.Context(), job.ID, time.Now().Add(10*time.Second), nil)
 	if err != nil || !terminal {
 		t.Fatalf("WaitTerminal = %+v, %v, %v; want a terminal status", st, terminal, err)
