@@ -151,6 +151,11 @@ type Status struct {
 	// FailureReason or Error; the tool layer turns it into recovery advice. Set
 	// only alongside StateFailed and ReasonAgyError.
 	SignInRequired bool
+	// UnknownConversation reports that agy failed the run because it has no
+	// conversation with the id the run asked to continue (issue #285). It never
+	// changes State, FailureReason or Error; the tool layer turns it into recovery
+	// advice. Set only alongside StateFailed and ReasonAgyError.
+	UnknownConversation bool
 	// ActionDenied reports that agy's clean-exit (or recovered) result payload
 	// carried non-empty denied_actions (issue #244). Set only alongside
 	// StateFailed and ReasonAgyError by markDeniedActions; it never changes the
@@ -392,22 +397,10 @@ func (m *Manager) statusFromExitCode(dir string, meta jobstore.Meta, st Status, 
 		// The stderr text is classified before its AGY_ERROR reduction: the
 		// reduction removes the short_error wording the matcher reads (issue #205).
 		st.FailureReason = classifyAgyError(classifyText)
-		// agy's structured stderr line supplies the retryable verdict and can
-		// promote the reason to quota_exhausted (issue #183). A SUCCESS payload
-		// means agy vouched for the turn in band, so a stray line is not attached
-		// to it. The same condition covers the sign-in check, which only flags an
-		// agy_error that is still one after that promotion (issues #214, #228). A
-		// pre-1.1.28 print-timeout expiry arrives as an ERROR payload (issue
-		// #192), so its relabelling sits between the two: it only touches an
-		// agy_error that survived the promotion, and the sign-in check then skips it.
-		// From agy 1.5.0 the expiry is an ERROR payload at exit 3 that names itself
-		// in finished_reason; markFinishedPrintTimeout relabels it ahead of the
-		// legacy relabel, and the sign-in check then skips it too.
+		// A SUCCESS payload means agy vouched for the turn in band, so a stray
+		// stderr line is not attached to it.
 		if !hasResult || res.Status != streamjson.StatusSuccess {
-			st = applyAgyError(dir, st)
-			st = markFinishedPrintTimeout(dir, st, res)
-			st = markLegacyPrintTimeout(meta, st, res)
-			st = markSignInRequired(dir, st, res.Error)
+			st = refineAgyError(dir, meta, st, res)
 		}
 	}
 	// Every non-zero exit is a run cut short: a cancel, a timeout, a crash, an
@@ -805,16 +798,9 @@ func applyResult(dir string, meta jobstore.Meta, st Status, res streamjson.Resul
 			// reporting a failure with a blank cause.
 			st.Error = "agy reported an error without a message"
 		}
-		// agy's structured stderr line can promote this to quota_exhausted and
-		// supplies the retryable verdict (issue #183). Every caller reaches here
-		// with a payload, which the supervisor writes only after agy was reaped, so
-		// stderr is final. The agy 1.5 finished_reason relabelling
-		// (markFinishedPrintTimeout) and the pre-1.1.28 print-timeout relabelling
-		// follow it, in that order, for the reasons given in statusFromExitCode.
-		st = applyAgyError(dir, st)
-		st = markFinishedPrintTimeout(dir, st, res)
-		st = markLegacyPrintTimeout(meta, st, res)
-		st = markSignInRequired(dir, st, res.Error)
+		// Every caller reaches here with a payload, which the supervisor writes only
+		// after agy was reaped, so the stderr this reads is final.
+		st = refineAgyError(dir, meta, st, res)
 	case res.Status == streamjson.StatusSuccess:
 		if schemaSuccessWithoutOutput(meta, res) {
 			st.State = StateFailed
@@ -1437,6 +1423,45 @@ func markSignInRequired(dir string, st Status, payloadErr string) Status {
 	}
 	if matchesSignInRequired(payloadErr) || readStderrNotices(dir).signInRequired {
 		st.SignInRequired = true
+	}
+	return st
+}
+
+// refineAgyError refines a status already classified from agy's message. Both
+// paths that report agy's own failure go through it, so they cannot drift.
+//
+// The order matters. agy's structured stderr line supplies the retryable verdict
+// and can promote the reason to quota_exhausted (issue #183). A print-timeout
+// expiry arrives as an ERROR payload: from agy 1.5.0 it names itself in
+// finished_reason (markFinishedPrintTimeout), before agy 1.1.28 it did not
+// (markLegacyPrintTimeout, issue #192). The sign-in (issues #214, #228) and
+// unknown-conversation (issue #285) checks come last, because they flag only an
+// agy_error that is still one after the steps above.
+func refineAgyError(dir string, meta jobstore.Meta, st Status, res streamjson.Result) Status {
+	st = applyAgyError(dir, st)
+	st = markFinishedPrintTimeout(dir, st, res)
+	st = markLegacyPrintTimeout(meta, st, res)
+	st = markSignInRequired(dir, st, res.Error)
+	return markUnknownConversation(meta, st, res.Error)
+}
+
+// markUnknownConversation flags an agy_error run that failed because agy has no
+// conversation with the requested id (issue #285), whether the caller passed the
+// id or continue_latest took it from agy's cache. Like markSignInRequired it sets
+// only its own flag.
+//
+// MEASURED against agy 1.6.0: exit 1, an ERROR payload whose whole error is
+// `conversation "<id>" not found`, and no AGY_ERROR line. agy fails a headless run
+// on an unknown --conversation since 1.5.20; before that it started a new
+// conversation (changelog).
+//
+// The error must be exactly that text around the id in meta, which only a
+// continuation sets, so an error that merely mentions a conversation is not
+// flagged. A miss (reworded text, or no payload) leaves the earlier reporting in
+// place.
+func markUnknownConversation(meta jobstore.Meta, st Status, payloadErr string) Status {
+	if st.FailureReason == ReasonAgyError && payloadErr == `conversation "`+meta.ConversationID+`" not found` {
+		st.UnknownConversation = true
 	}
 	return st
 }

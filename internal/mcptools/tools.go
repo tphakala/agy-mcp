@@ -269,8 +269,10 @@ type statusOutput struct {
 	// before any answer was streamed), which otherwise reads as a bare empty
 	// failure (issue #151). A quota_exhausted failure and a sign-in failure
 	// (issues #214, #228) are the exceptions whose advice is given even without a
-	// conversation to continue: wait for the reset, or sign agy in, instead.
-	Recovery string `json:"recovery,omitempty" jsonschema:"how to recover a run that ended with no result text: present only on a terminal failed or cancelled job that produced no text. Usually the job also has a conversation_id and the advice is to start a fresh agy_run with it to continue the thread without restating the task (the killed turn's own reasoning is not recoverable). Another exception, the other way, is a failure_reason of quota_exhausted, which is transient: the advice is to wait for the quota reset and then retry, and it is given even when no conversation_id was named. A failure where agy reported it is not signed in, or that its sign-in expired, is another such case: the advice is that a person must sign agy in on the server host before a retry can succeed, and it is given even when no conversation_id was named; failure_reason stays agy_error. A background_aborted failure gets no recovery note, since simply carrying on with the same task would launch the same background command again; its error says to re-run with the verification in the foreground instead. A run failed because agy refused tool actions (denied_actions) likewise gets no recovery note, because its error already names the refused actions and advises adjusting the prompt or permission policy. When retryable is false, the advice is to fix the cause rather than continue the conversation (except a sign-in note, which keeps its sign-in advice, and a timeout, which keeps the continue-the-conversation advice), and a quota_exhausted note keeps its wait-for-reset advice without naming conversation_id but adds that the cause may need fixing first when the error names no reset time. Absent whenever any result, even a partial one, was recovered"`
+	// conversation to continue: wait for the reset, or sign agy in, instead. A run
+	// that asked for a conversation agy does not have (issue #285) is told to start
+	// fresh, since continuing that conversation cannot work.
+	Recovery string `json:"recovery,omitempty" jsonschema:"how to recover a run that ended with no result text: present only on a terminal failed or cancelled job that produced no text. Usually the job also has a conversation_id and the advice is to start a fresh agy_run with it to continue the thread without restating the task (the killed turn's own reasoning is not recoverable). Another exception, the other way, is a failure_reason of quota_exhausted, which is transient: the advice is to wait for the quota reset and then retry, and it is given even when no conversation_id was named. A failure where agy reported it is not signed in, or that its sign-in expired, is another such case: the advice is that a person must sign agy in on the server host before a retry can succeed, and it is given even when no conversation_id was named; failure_reason stays agy_error. When agy has no conversation with the requested id, the advice is to start a fresh run without it (also agy_error). A background_aborted failure gets no recovery note, since simply carrying on with the same task would launch the same background command again; its error says to re-run with the verification in the foreground instead. A run failed because agy refused tool actions (denied_actions) likewise gets no recovery note, because its error already names the refused actions and advises adjusting the prompt or permission policy. When retryable is false, the advice is to fix the cause rather than continue the conversation (except a sign-in note, which keeps its sign-in advice, and a timeout, which keeps the continue-the-conversation advice), and a quota_exhausted note keeps its wait-for-reset advice without naming conversation_id but adds that the cause may need fixing first when the error names no reset time. Absent whenever any result, even a partial one, was recovered"`
 	// Retryable and ErrorID come from the structured AGY_ERROR line agy writes to
 	// stderr when it fails a request (issue #183); see manager.Status.Retryable.
 	Retryable      *bool  `json:"retryable,omitempty" jsonschema:"agy's own verdict on whether this failure is worth retrying, read from the structured error line agy writes to stderr. Present only on a failed job whose stderr carried one; absent means agy gave no verdict, not that the failure is permanent. false means the same request fails the same way (for example a model that is not available in the account's region): change the request instead of re-running it or continuing its conversation. A quota_exhausted failure keeps its wait-for-reset advice, a sign-in failure its sign-in advice and a timeout its continue-the-conversation advice even then (agy marks its own expired --print-timeout not retryable, whether it is reported as a timeout or as background_aborted); see recovery"`
@@ -329,6 +331,16 @@ const signInAdvice = "agy reported that it is not signed in on the host running 
 	"as the user agy-mcp runs as, and complete the sign-in. " +
 	"If the server sets AGY_ADC_AUTH, check its Application Default Credentials instead, or unset the variable."
 
+// unknownConversationAdvice is the recovery advice for a run that failed because
+// agy has no conversation with the requested id (issue #285). One text serves
+// conversation_id and continue_latest, since a job does not record which of them
+// named the id. The cache warning is explained at resolveLatest in
+// internal/manager.
+const unknownConversationAdvice = "agy has no conversation with this conversation_id (it was deleted, or the id is wrong), " +
+	"so continuing it fails the same way every time. " +
+	"Start a fresh agy_run with neither conversation_id nor continue_latest, and restate the task and its context. " +
+	"Until a fresh run in the same cwd replaces it, continue_latest and list_sessions may still offer this id."
+
 // toStatusOutput converts a manager status into its wire shape, shared by
 // agy_status, agy_run_sync and agy_wait so they cannot drift.
 func toStatusOutput(st manager.Status) statusOutput {
@@ -381,6 +393,9 @@ func toStatusOutput(st manager.Status) statusOutput {
 	// generic hint, which would otherwise answer a mid-session expiry with
 	// "continue this conversation_id" alone.
 	//
+	// An unknown conversation (issue #285) gets its own note ahead of the generic
+	// hint, whose advice to continue this conversation_id is what just failed.
+	//
 	// When agy itself said retryable=false (issue #183), the same request fails the
 	// same way, so neither text advises continuing the conversation: the quota note
 	// keeps its wait-for-reset advice, drops the conversation clause and adds that
@@ -410,6 +425,8 @@ func toStatusOutput(st manager.Status) statusOutput {
 		} else {
 			out.Recovery = signInAdvice + " Then retry the run."
 		}
+	case st.UnknownConversation && out.Result == "":
+		out.Recovery = unknownConversationAdvice
 	// A background-aborted run is excluded even when its narration came back empty:
 	// its Error already carries the correct, different advice (re-run with any
 	// verification in the foreground), and the generic "continue this thread" hint
@@ -578,7 +595,7 @@ func NewServer(mgr *manager.Manager, shutdown <-chan struct{}) *mcp.Server {
 		Name:        toolAgyCancel,
 		Title:       "Cancel an agy job",
 		Annotations: annCancel,
-		Description: "Stop a running agy job: asks its supervisor to terminate the agy process tree. Use it to abandon a job whose result is no longer needed, or one that is stuck; there is no resume, so continuing the work means a new agy_run. Before re-sending the prompt, read the cancelled job with agy_status: a cancelled run still carries whatever text it produced, and a run agy had already finished carries a complete, non-partial answer, so re-running it would pay for the same work twice. Termination is asynchronous, so the returned state is usually still running and settles to cancelled a moment later; that is a delivered cancel, not a failed one. Calling it on an already-finished job is a harmless no-op. Files the delegated agent already wrote are not rolled back.",
+		Description: "Stop a running agy job: asks its supervisor to terminate the agy process tree. Use it to abandon a job whose result is no longer needed, or one that is stuck; agy-mcp has no resume, so continuing the work means a new agy_run. Before re-sending the prompt, read the cancelled job with agy_status: a cancelled run still carries whatever text it produced, and a run agy had already finished carries a complete, non-partial answer, so re-running it would pay for the same work twice. Termination is asynchronous, so the returned state is usually still running and settles to cancelled a moment later; that is a delivered cancel, not a failed one. Calling it on an already-finished job is a harmless no-op. Files the delegated agent already wrote are not rolled back. agy keeps the conversation, and agy's own shared server, if started later, can resume it outside agy-mcp.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in cancelInput) (*mcp.CallToolResult, cancelOutput, error) {
 		if err := mgr.Cancel(in.JobID); err != nil {
 			return nil, cancelOutput{}, err

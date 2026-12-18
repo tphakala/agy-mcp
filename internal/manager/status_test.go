@@ -79,6 +79,11 @@ const (
 // timed out".
 const signInStderr = "Error: authentication required. Run 'agy' to log in.\nerror: authentication failed or timed out\n"
 
+// unknownC1Error is the whole payload error of a run told to continue
+// conversation c1 when agy has none with that id (issue #285). The wording is
+// MEASURED against agy 1.6.0, where the id was a UUID.
+const unknownC1Error = `conversation "c1" not found`
+
 // signInURLStderr is the 7-line stderr of a print-mode run on an empty config
 // directory with no stored sign-in (issue #228), as MEASURED against agy 1.4.8
 // and 1.5.16: exit 1 after agy's 60s OAuth wait, with an ERROR payload carrying
@@ -899,6 +904,7 @@ type terminalCase struct {
 	code int
 	// res is the terminal payload; nil means the run never reached one.
 	res         *streamjson.Result
+	continues   string // conversation the run was asked to continue, "" for a fresh run
 	out         string // streamed text on disk, "" writes no out file
 	errFile     string // captured stderr, "" writes no err file
 	args        []string
@@ -919,6 +925,9 @@ type terminalCase struct {
 	// wantSignIn is asserted on every row, so no path can gain the sign-in flag
 	// unnoticed.
 	wantSignIn bool
+	// wantUnknownConv is asserted on every row, so no path can gain the
+	// unknown-conversation flag unnoticed.
+	wantUnknownConv bool
 	// wantActionDenied is asserted on every row, so no path can gain the
 	// action-denied flag unnoticed.
 	wantActionDenied bool
@@ -1652,6 +1661,38 @@ func terminalCases() []terminalCase {
 			wantState: StateFailed, wantErrSub: "exceeded its timeout", noErrSub: "accounts.google.com",
 			wantReason: ReasonTimeout, wantSignIn: false,
 		}, {
+			// MEASURED against agy 1.6.0 (issue #285): the id agy does not have is
+			// echoed in the payload and quoted in its error, and stderr carries no
+			// AGY_ERROR line.
+			name: "an unknown conversation keeps agy_error and is flagged for recovery advice",
+			code: 1, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1", FinishedReason: "error"},
+			errFile:   "error: " + unknownC1Error + "\n",
+			wantState: StateFailed, wantErrSub: unknownC1Error, wantReason: ReasonAgyError, wantConvID: "c1",
+			wantUnknownConv: true,
+		}, {
+			// The same payload read by applyResult, which is also how a job whose
+			// supervisor died before writing the sentinel is classified.
+			name: "an unknown conversation is flagged from the payload without a non-zero exit",
+			code: 0, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1", FinishedReason: "error"},
+			wantState: StateFailed, wantErrSub: unknownC1Error, wantReason: ReasonAgyError, wantConvID: "c1",
+			wantUnknownConv: true,
+		}, {
+			// The payload's own conversation id is not proof of a continuation: this
+			// run asked for none, so telling it to drop conversation_id would be wrong
+			// advice. Exit 0, because applyResult takes the payload's id into the
+			// status before the check.
+			name:      "a fresh run whose error names its own conversation is not flagged",
+			code:      0,
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1"},
+			wantState: StateFailed, wantErrSub: unknownC1Error, wantReason: ReasonAgyError, wantConvID: "c1",
+		}, {
+			name: "a longer error that quotes the unknown-conversation text is not flagged",
+			code: 1, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: "tool failed: " + unknownC1Error, ConversationID: "c1"},
+			wantState: StateFailed, wantErrSub: unknownC1Error, wantReason: ReasonAgyError, wantConvID: "c1",
+		}, {
 			// The sign-in notice counts only in the last errTailBytes, like the
 			// print-timeout notice; an older one with more than that after it does not
 			// flag this run.
@@ -1829,7 +1870,7 @@ func stageTerminalJob(t *testing.T, tc terminalCase) Status {
 	m := newManager(t, managerOpts{})
 	dir, err := m.store.Create(jobstore.Meta{
 		ID: "j", StartedAt: time.Now().Add(-tc.ranFor), BootID: readBootID(), Args: tc.args,
-		Timeout: tc.timeout,
+		Timeout: tc.timeout, ConversationID: tc.continues,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1904,6 +1945,9 @@ func assertTerminalStatus(t *testing.T, st Status, tc terminalCase) {
 	}
 	if st.SignInRequired != tc.wantSignIn {
 		t.Errorf("sign_in_required = %v, want %v", st.SignInRequired, tc.wantSignIn)
+	}
+	if st.UnknownConversation != tc.wantUnknownConv {
+		t.Errorf("unknown_conversation = %v, want %v", st.UnknownConversation, tc.wantUnknownConv)
 	}
 	if st.ActionDenied != tc.wantActionDenied {
 		t.Errorf("action_denied = %v, want %v", st.ActionDenied, tc.wantActionDenied)

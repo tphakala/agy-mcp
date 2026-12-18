@@ -578,6 +578,22 @@ func TestStatusOutputRecoverySignIn(t *testing.T) {
 	})
 }
 
+// TestStatusOutputRecoveryUnknownConversation: a run that asked for a conversation
+// agy does not have (issue #285) is told to start fresh, not to continue the id
+// that just failed. Like every note, it is absent when text was recovered.
+func TestStatusOutputRecoveryUnknownConversation(t *testing.T) {
+	t.Parallel()
+	st := manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonAgyError, ConversationID: "c1", UnknownConversation: true}
+	got := toStatusOutput(st).Recovery
+	if !strings.Contains(got, "neither conversation_id nor continue_latest") || strings.Contains(got, "to continue the thread") {
+		t.Errorf("Recovery = %q, want advice to start fresh without continuing the conversation", got)
+	}
+	st.Result, st.Partial = "as far as I got", true
+	if got := toStatusOutput(st).Recovery; got != "" {
+		t.Errorf("Recovery = %q, want none when a result was recovered", got)
+	}
+}
+
 // TestStatusOutputFailureReason: toStatusOutput echoes FailureReason to the wire
 // (omitempty, so absent unless set), and a quota wall gets its own recovery
 // advice, which takes priority over the generic issue #151 hint and points the
