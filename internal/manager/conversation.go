@@ -44,7 +44,7 @@ func loadCacheRetry(cacheFile string) (map[string]string, error) {
 // conversation, the documented fallback for "no prior conversation". The entry is
 // not checked against agy's store: MEASURED against agy 1.6.0, `agy conversations
 // clean <id>` leaves it in the cache until a fresh run in cwd replaces it, and
-// until then the run fails (markUnknownConversation).
+// until then the run fails (isUnknownConversation).
 func resolveLatest(cacheFile, cwd string) (string, bool) {
 	cache, err := loadCacheRetry(cacheFile)
 	if err != nil {

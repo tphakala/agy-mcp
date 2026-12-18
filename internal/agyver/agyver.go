@@ -228,7 +228,7 @@ import (
 //   - 1.5.16 added -r and --resume as aliases for --conversation (changelog);
 //     agy-mcp keeps passing --conversation, which agy 1.5.16 still accepts.
 //   - 1.5.20 made a headless run with an unknown --conversation id fail instead of
-//     starting a new conversation (changelog). markUnknownConversation in
+//     starting a new conversation (changelog). isUnknownConversation in
 //     internal/manager matches that error and records its MEASURED shape.
 //   - 1.5.26 restored the 5 minute wait on a silent model response (changelog).
 //   - 1.6.0 added `agy server` (changelog), a shared server that can resume

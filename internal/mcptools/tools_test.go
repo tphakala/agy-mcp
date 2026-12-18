@@ -580,15 +580,27 @@ func TestStatusOutputRecoverySignIn(t *testing.T) {
 
 // TestStatusOutputRecoveryUnknownConversation: a run that asked for a conversation
 // agy does not have (issue #285) is told to start fresh, not to continue the id
-// that just failed. Like every note, it is absent when text was recovered.
+// that just failed, whatever else the status reports. Like every note, it is
+// absent when text was recovered.
 func TestStatusOutputRecoveryUnknownConversation(t *testing.T) {
 	t.Parallel()
-	st := manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonAgyError, ConversationID: "c1", UnknownConversation: true}
-	got := toStatusOutput(st).Recovery
-	if !strings.Contains(got, "neither conversation_id nor continue_latest") || strings.Contains(got, "to continue the thread") {
-		t.Errorf("Recovery = %q, want advice to start fresh without continuing the conversation", got)
+	for name, st := range map[string]manager.Status{
+		"agy_error":   {State: manager.StateFailed, FailureReason: manager.ReasonAgyError},
+		"sign-in too": {State: manager.StateFailed, FailureReason: manager.ReasonAgyError, SignInRequired: true},
+		"quota wall":  {State: manager.StateFailed, FailureReason: manager.ReasonQuotaExhausted},
+		"timeout":     {State: manager.StateFailed, FailureReason: manager.ReasonTimeout},
+		"cancelled":   {State: manager.StateCancelled},
+	} {
+		st.ConversationID, st.UnknownConversation = "c1", true
+		got := toStatusOutput(st).Recovery
+		if !strings.Contains(got, "neither conversation_id nor continue_latest") || strings.Contains(got, "to continue the thread") {
+			t.Errorf("%s: Recovery = %q, want advice to start fresh without continuing the conversation", name, got)
+		}
 	}
-	st.Result, st.Partial = "as far as I got", true
+	st := manager.Status{
+		State: manager.StateFailed, FailureReason: manager.ReasonAgyError, ConversationID: "c1", UnknownConversation: true,
+		Result: "as far as I got", Partial: true,
+	}
 	if got := toStatusOutput(st).Recovery; got != "" {
 		t.Errorf("Recovery = %q, want none when a result was recovered", got)
 	}

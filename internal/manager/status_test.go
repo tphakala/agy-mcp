@@ -1688,6 +1688,30 @@ func terminalCases() []terminalCase {
 			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1"},
 			wantState: StateFailed, wantErrSub: unknownC1Error, wantReason: ReasonAgyError, wantConvID: "c1",
 		}, {
+			// MEASURED against agy 1.6.0: the id is quoted as Go's %q does.
+			name: "an unknown conversation id that needs escaping is flagged",
+			code: 1, continues: `"c1"`,
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: `conversation "\"c1\"" not found`, ConversationID: `"c1"`},
+			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: `"c1"`,
+			wantUnknownConv: true,
+		}, {
+			name:      "a fresh run is not flagged for an empty id",
+			code:      1,
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: `conversation "" not found`},
+			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError,
+		}, {
+			// agy answered before the kill landed, so continuing the id cannot work.
+			name: "a cancel just after agy reported an unknown conversation keeps the flag",
+			code: jobstore.ExitSIGTERM, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1"},
+			wantState: StateCancelled, wantConvID: "c1", wantUnknownConv: true,
+		}, {
+			name: "a timeout just after agy reported an unknown conversation keeps the flag",
+			code: jobstore.ExitTimeout, continues: "c1",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: unknownC1Error, ConversationID: "c1"},
+			wantState: StateFailed, wantErrSub: "exceeded its timeout", wantReason: ReasonTimeout, wantConvID: "c1",
+			wantUnknownConv: true,
+		}, {
 			name: "a longer error that quotes the unknown-conversation text is not flagged",
 			code: 1, continues: "c1",
 			res:       &streamjson.Result{Status: streamjson.StatusError, Error: "tool failed: " + unknownC1Error, ConversationID: "c1"},

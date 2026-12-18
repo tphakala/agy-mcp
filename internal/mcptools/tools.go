@@ -393,8 +393,8 @@ func toStatusOutput(st manager.Status) statusOutput {
 	// generic hint, which would otherwise answer a mid-session expiry with
 	// "continue this conversation_id" alone.
 	//
-	// An unknown conversation (issue #285) gets its own note ahead of the generic
-	// hint, whose advice to continue this conversation_id is what just failed.
+	// An unknown conversation (issue #285) comes first: every other note can advise
+	// continuing this conversation_id, which agy has just said it does not have.
 	//
 	// When agy itself said retryable=false (issue #183), the same request fails the
 	// same way, so neither text advises continuing the conversation: the quota note
@@ -407,6 +407,8 @@ func toStatusOutput(st manager.Status) statusOutput {
 	// conditions below, as before.
 	notRetryable := out.Retryable != nil && !*out.Retryable
 	switch {
+	case st.UnknownConversation && out.Result == "":
+		out.Recovery = unknownConversationAdvice
 	case out.FailureReason == manager.ReasonQuotaExhausted && out.Result == "":
 		advice := "agy's model quota, rate limit or AI credits balance is exhausted. "
 		switch {
@@ -425,8 +427,6 @@ func toStatusOutput(st manager.Status) statusOutput {
 		} else {
 			out.Recovery = signInAdvice + " Then retry the run."
 		}
-	case st.UnknownConversation && out.Result == "":
-		out.Recovery = unknownConversationAdvice
 	// A background-aborted run is excluded even when its narration came back empty:
 	// its Error already carries the correct, different advice (re-run with any
 	// verification in the foreground), and the generic "continue this thread" hint
