@@ -4,12 +4,14 @@ package manager
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/tphakala/agy-mcp/v2/internal/streamjson"
 	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
@@ -526,5 +528,36 @@ func TestStatusReadsAgyErrorLineFromRealRun(t *testing.T) {
 	}
 	if st.ConversationID == "" {
 		t.Fatal("conversation_id is empty, want the fake agy's default id")
+	}
+}
+
+// TestContinueLatestUnknownConversation: an id that continue_latest took from agy's
+// cache is recorded with the job like one the caller passed, so a stale cache
+// entry is reported as an unknown conversation too (issue #285).
+func TestContinueLatestUnknownConversation(t *testing.T) {
+	m := waitManager(t, testutil.FakeAgy{
+		Status: streamjson.StatusError, ResultError: unknownC1Error, ConversationID: "c1", Exit: 1,
+	})
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := json.Marshal(map[string]string{cwd: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m.cacheFile, cache, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	job, err := m.StartJob(StartRequest{Prompt: "hi", Cwd: cwd, ContinueLatest: true})
+	if err != nil {
+		t.Fatalf("StartJob: %v", err)
+	}
+	st, terminal, err := m.WaitTerminal(t.Context(), job.ID, time.Now().Add(10*time.Second), nil)
+	if err != nil || !terminal {
+		t.Fatalf("WaitTerminal = %+v, %v, %v; want a terminal status", st, terminal, err)
+	}
+	if !st.UnknownConversation || st.ConversationID != "c1" {
+		t.Errorf("unknown_conversation = %v for %q (error %q), want it set for c1", st.UnknownConversation, st.ConversationID, st.Error)
 	}
 }
