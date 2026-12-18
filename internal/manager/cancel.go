@@ -17,7 +17,7 @@ import (
 func (m *Manager) Cancel(id string) error {
 	meta, err := m.store.Load(id)
 	if err != nil {
-		return fmt.Errorf("load job %s to cancel: %w", id, err)
+		return fmt.Errorf("cancel: %w", err)
 	}
 	// Confirm the recorded PID is still our supervisor before acting, so a recycled
 	// PID is never cancelled. requestCancel tolerates a supervisor that exits
