@@ -3,8 +3,12 @@
 package jobstore
 
 import (
+	"bytes"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -36,6 +40,11 @@ func TestCreateAndWriteExitCodeUsePrivatePerms(t *testing.T) {
 	} else if got := di.Mode().Perm(); got != 0o700 {
 		t.Errorf("job dir perm = %o, want 700", got)
 	}
+	if ri, err := os.Stat(s.root); err != nil {
+		t.Fatal(err)
+	} else if got := ri.Mode().Perm(); got != 0o700 {
+		t.Errorf("store root perm = %o, want 700", got)
+	}
 	if mi, err := os.Stat(filepath.Join(dir, "meta.json")); err != nil {
 		t.Fatal(err)
 	} else if got := mi.Mode().Perm(); got != 0o600 {
@@ -59,6 +68,63 @@ func TestCreateAndWriteExitCodeUsePrivatePerms(t *testing.T) {
 		t.Fatal(err)
 	} else if got := ci.Mode().Perm(); got != 0o600 {
 		t.Errorf("cancel perm = %o, want 600", got)
+	}
+}
+
+// TestNewDirParentsAreFsynced pins that the entry of every directory Create and
+// MkdirAllDurable make is flushed in its parent (issues #118, #119). An fsync has no
+// visible effect, so each case makes it fail: a parent that can be written but not
+// read allows the mkdir and refuses the open the fsync needs, which is logged.
+func TestNewDirParentsAreFsynced(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a directory whatever its mode")
+	}
+	for _, tc := range []struct {
+		name string
+		// make creates directories below base, which is writable but not readable, and
+		// returns the ones whose parent cannot be read either.
+		make func(base string) ([]string, error)
+	}{
+		{"Create makes the job directory", func(base string) ([]string, error) {
+			dir, err := (&Store{root: base}).Create(Meta{ID: "j"})
+			return []string{dir}, err
+		}},
+		{"Create makes a missing store root", func(base string) ([]string, error) {
+			s := New(base)
+			_, err := s.Create(Meta{ID: "j"})
+			return []string{s.root}, err
+		}},
+		{"MkdirAllDurable makes two levels", func(base string) ([]string, error) {
+			outer := filepath.Join(base, "outer")
+			inner := filepath.Join(outer, "inner")
+			return []string{outer, inner}, MkdirAllDurable(inner, 0o300)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := filepath.Join(t.TempDir(), "base")
+			if err := os.Mkdir(base, 0o300); err != nil {
+				t.Fatal(err)
+			}
+			var logged bytes.Buffer
+			oldOutput := log.Writer()
+			log.SetOutput(&logged)
+			made, err := tc.make(base)
+			log.SetOutput(oldOutput)
+			// TempDir's cleanup has to read what it removes.
+			for _, dir := range append([]string{base}, made...) {
+				if err := os.Chmod(dir, 0o700); err != nil {
+					t.Error(err)
+				}
+			}
+			if err != nil {
+				t.Fatalf("err = %v, want a failed parent fsync to be logged only", err)
+			}
+			for _, dir := range made {
+				if want := fmt.Sprintf("creation of %q is not crash-durable", dir); !strings.Contains(logged.String(), want) {
+					t.Errorf("log = %q, want it to contain %q", logged.String(), want)
+				}
+			}
+		})
 	}
 }
 

@@ -446,11 +446,11 @@ func TestMissingAncestorsStopsAtFirstExisting(t *testing.T) {
 // TestCreateBuildsAndLoadsThroughMissingStateRoot exercises Create's durable-dir
 // path when several ancestors are missing: a state root nested two levels deep,
 // so MkdirAllDurable must create that root and its jobs directory, then run its
-// parent-fsync loop over more than one new dir. The parent fsyncs themselves are
-// not observable from a test (fsync has no user-visible effect absent a crash), so
-// this asserts only the functional contract the durable path must preserve: a
-// loadable job dir with meta.json. missingAncestors' own test pins which parents
-// get synced.
+// parent-fsync loop over more than one new dir. The parent fsyncs themselves have
+// no user-visible effect absent a crash, so this asserts only the functional
+// contract the durable path must preserve: a loadable job dir with meta.json.
+// missingAncestors' own test pins which parents MkdirAllDurable syncs, and
+// TestNewDirParentsAreFsynced that both it and Create do sync them.
 func TestCreateBuildsAndLoadsThroughMissingStateRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "state", "nested") // does not exist yet
 	s := New(root)
@@ -469,9 +469,9 @@ func TestCreateBuildsAndLoadsThroughMissingStateRoot(t *testing.T) {
 // TestMkdirAllDurableCreatesMissingTree pins the exported durable-mkdir helper,
 // now shared by Store.Create and the manager's cross-process lock dir (issue #119):
 // it must build a fully missing directory tree and return nil, and be idempotent on
-// a path that already exists (a second call returns nil). The parent fsyncs are
-// not observable from a test (they have no effect absent a crash), so this pins the
-// functional contract only; missingAncestors' own test pins which parents get synced.
+// a path that already exists (a second call returns nil). This pins the functional
+// contract only: missingAncestors' own test pins which parents get synced, and
+// TestNewDirParentsAreFsynced that they are.
 func TestMkdirAllDurableCreatesMissingTree(t *testing.T) {
 	base := t.TempDir()
 	target := filepath.Join(base, "a", "b", "c")
@@ -486,7 +486,7 @@ func TestMkdirAllDurableCreatesMissingTree(t *testing.T) {
 		t.Fatalf("target = %v, want a directory", info.Mode())
 	}
 	// Idempotent: a second call on an already-existing path returns nil (a smoke check
-	// of the exported contract; the fsync-skip itself is not test-observable).
+	// of the exported contract).
 	if err := MkdirAllDurable(target, 0o700); err != nil {
 		t.Fatalf("MkdirAllDurable(existing): %v", err)
 	}
