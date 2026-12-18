@@ -162,6 +162,15 @@ const (
 		"\nAvailable models:\n  Gemini 4 Neon (High)"
 )
 
+// longQuotaID is a conversation id too long for the stderr tail to hold whole, with
+// a quota word at its end.
+var longQuotaID = strings.Repeat("x", errTailBytes) + "-quota"
+
+// longUnknownAgentStderr is agy's unknown-agent error, too long for the stderr tail
+// to hold whole, with a quota word at the end of its agent list.
+var longUnknownAgentStderr = `error: unknown agent "revew" (available: ` +
+	strings.Repeat("fact-checker, ", errTailBytes/10) + "quota-watcher)\n"
+
 // TestClassifyAgyError pins the quota/rate-limit matcher: the wording agy has
 // been seen to relay and the common provider spellings map to a retryable
 // ReasonQuotaExhausted, while an ordinary agy error stays ReasonAgyError. The
@@ -614,6 +623,14 @@ func TestCopyWindow(t *testing.T) {
 		{
 			name:      "window opens inside OAuth URL line",
 			raw:       "old\n" + signInURLPrompt + "\n" + urlLine + "\n" + a(errTailBytes-40),
+			fromStart: true,
+			wantHead:  copyHeadSignInURL,
+		},
+		{
+			// The URL carries a state token, so withholding it wins over leaving the
+			// line out of classification.
+			name:      "window opens inside OAuth URL line that also holds an unknown conversation error",
+			raw:       "old\n" + signInURLPrompt + "\n" + urlLine + "\rerror: conversation \"c1\" not found\n" + a(errTailBytes-60),
 			fromStart: true,
 			wantHead:  copyHeadSignInURL,
 		},
@@ -1737,6 +1754,21 @@ func terminalCases() []terminalCase {
 			code: 1, continues: "quota-review",
 			errFile:   `error: conversation "quota-review" not found` + "\n",
 			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: "quota-review",
+		}, {
+			// The stderr tail opens inside the id, so one of the two phrases that
+			// identify the line is before it (issue #289).
+			name: "an unknown conversation line that the stderr tail cuts stays agy_error",
+			code: 1, continues: longQuotaID,
+			errFile:   `error: conversation "` + longQuotaID + `" not found` + "\n",
+			wantState: StateFailed, wantErrSub: `-quota" not found`, wantReason: ReasonAgyError, wantConvID: longQuotaID,
+		}, {
+			name: "an unknown agent line that the stderr tail cuts stays agy_error",
+			code: 1, errFile: longUnknownAgentStderr,
+			wantState: StateFailed, wantErrSub: "quota-watcher)", wantReason: ReasonAgyError,
+		}, {
+			name: "a quota wall after an unknown agent line that the stderr tail cuts stays quota_exhausted",
+			code: 1, errFile: longUnknownAgentStderr + "provider returned a rate limit response\n",
+			wantState: StateFailed, wantErrSub: "quota-watcher)\nprovider returned", wantReason: ReasonQuotaExhausted,
 		}, {
 			name: "a json_schema path that holds a quota word stays agy_error",
 			code: 1, errFile: quotaSchemaPathStderr + "\n",

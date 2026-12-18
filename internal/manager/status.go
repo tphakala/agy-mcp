@@ -58,7 +58,7 @@ const signInURLWithheld = "<sign-in URL withheld>"
 
 // copyHead describes whether the first line of a copyWindow slice needs special
 // handling because the errTailBytes cut landed inside or immediately after a
-// redacted line (issues #205, #228).
+// line that must not be copied or classified whole; see copyWindow.
 type copyHead uint8
 
 const (
@@ -66,6 +66,7 @@ const (
 	copyHeadAgyError
 	copyHeadSignInPrompt
 	copyHeadSignInURL
+	copyHeadUnknownName
 )
 
 // Job states reported by Status. These are shared with StartJob and the gate
@@ -1210,8 +1211,8 @@ func trimStderrTail(s string) string {
 }
 
 // copyWindow splits the last errTailBytes of raw (the window) off the bytes
-// readStderrCopy read, and classifies the window's first line into one of four
-// copyHead states (issues #205, #228):
+// readStderrCopy read, and classifies the window's first line into a copyHead
+// state (issues #205, #228, #289):
 //
 //   - copyHeadNone: no cut-boundary redaction is needed (whole in-window lines
 //     are left to redactSignInURLLines and redactAgyErrorLines).
@@ -1223,14 +1224,16 @@ func trimStderrTail(s string) string {
 //   - copyHeadSignInURL: the window opens at byte 0 of, or mid-line inside, a
 //     URL line whose immediately preceding line is agy's sign-in URL prompt, so
 //     the URL line (or its remainder) must be dropped.
+//   - copyHeadUnknownName: the window opens mid-line inside an unknown-agent or
+//     unknown-conversation error, so its remainder is shown but not classified.
 //
 // fromStart says raw begins at offset 0 of the stderr file. When a required
 // preceding line start is not found in the lookback and raw does not start the
-// file, nothing confirms the cut line's identity, so it is kept: an AGY_ERROR
-// or OAuth URL line longer than agyErrorLookback is the known gap, which the
-// measured lines (well under 1 KiB) do not approach. Line starts are looked for
-// after a newline only, so a cut segment after a bare carriage return is a
-// second gap.
+// file, nothing confirms the cut line's identity, so it is kept: an AGY_ERROR,
+// OAuth URL, unknown-agent or unknown-conversation line longer than
+// agyErrorLookback is the known gap, which the measured lines (well under 1 KiB)
+// do not approach. Line starts are looked for after a newline only, so a cut
+// segment after a bare carriage return is a second gap.
 func copyWindow(raw string, fromStart bool) (window string, head copyHead) {
 	winStart := max(0, len(raw)-errTailBytes)
 	window = raw[winStart:]
@@ -1262,6 +1265,10 @@ func copyWindow(raw string, fromStart bool) (window string, head copyHead) {
 				return window, copyHeadSignInURL
 			}
 		}
+	}
+	// Checked last: what must not be shown wins over what must not be classified.
+	if midLine && isUnknownNameLine(curLine) {
+		return window, copyHeadUnknownName
 	}
 	return window, copyHeadNone
 }
@@ -1340,7 +1347,9 @@ func redactStderrLines(tail string) string {
 // rest of that error and repeats caller-chosen text without the marker that
 // withoutRequestErrors looks for (issue #288). The error's start is looked for in
 // the lookback below and, when that does not reach the start of the file, in the
-// file's head.
+// file's head. It leaves out only the tail's first line when that is the rest of an
+// unknown-agent or unknown-conversation error (issue #289), since other lines may
+// follow one.
 //
 // It reads agyErrorLookback bytes more than the window to find where the window's
 // first line (and preceding line) starts. A file of exactly that many bytes plus
@@ -1375,6 +1384,9 @@ func readStderrCopy(dir string) (shown, classify string, err error) {
 		if shown == "" && raw != "" {
 			return signInURLWithheld, classify, nil
 		}
+	case copyHeadUnknownName:
+		// Only the cut line goes: a quota wall on a later line still classifies.
+		_, classify, _ = strings.Cut(classify, "\n")
 	case copyHeadNone, copyHeadSignInPrompt:
 		// No head line dropped before redactSignInURLLines.
 	}
@@ -1703,7 +1715,8 @@ func headHoldsStartupError(dir string) bool {
 // before the stderr tail is dropped by readStderrCopy.
 //
 // The unknown-agent and unknown-conversation errors are dropped line by line, and
-// whole even when the name in one holds a startup error marker.
+// whole even when the name in one holds a startup error marker. One that the stderr
+// tail cuts is dropped by readStderrCopy.
 //
 // The unknown-agent error lists the available agents, so an agent called
 // quota-watcher is enough. MEASURED against agy 1.4.6 with four agents configured:
@@ -1719,9 +1732,8 @@ func withoutRequestErrors(msg string) string {
 	var b strings.Builder
 	for line := range strings.Lines(msg) {
 		startup := startupErrorIndex(line)
-		unknownName := lineHasAll(line, `unknown agent "`, "(available:") || lineHasAll(line, `conversation "`, `" not found`)
 		switch {
-		case unknownName:
+		case isUnknownNameLine(line):
 			// Dropped whole, also when the name itself holds a startup marker.
 		case startup >= 0:
 			b.WriteString(line[:startup])
@@ -1733,6 +1745,12 @@ func withoutRequestErrors(msg string) string {
 		}
 	}
 	return b.String()
+}
+
+// isUnknownNameLine reports agy's unknown-agent or unknown-conversation error, in
+// the shapes withoutRequestErrors records.
+func isUnknownNameLine(line string) bool {
+	return lineHasAll(line, `unknown agent "`, "(available:") || lineHasAll(line, `conversation "`, `" not found`)
 }
 
 // isQuotaError reports whether an error message describes a provider quota or

@@ -106,10 +106,10 @@ func TestWriteFileAtomicReplacesAnOpenFile(t *testing.T) {
 // TestFsyncDir exercises fsyncDir's two outcomes off Windows: a real directory
 // syncs without error, and a path that cannot be opened as a directory returns
 // the open error rather than calling Sync on a nil handle. The durability it buys
-// (the rename surviving a crash) cannot be observed without crash injection,
-// which Go tests do not do; the durable writers reach fsyncDir end-to-end through
-// writeFileAtomicDurable, so the rest of the suite passing is what pins that it
-// succeeds on a real job dir.
+// (the rename surviving a crash) cannot be observed without crash injection, which
+// Go tests do not do. The durable writers only log a failure here, so their own
+// tests do not notice one; TestDurableWritesFsyncTheJobDir and
+// TestNewDirParentsAreFsynced pin that they call it.
 func TestFsyncDir(t *testing.T) {
 	if err := fsyncDir(t.TempDir()); err != nil {
 		t.Fatalf("fsyncDir on a real directory: %v", err)

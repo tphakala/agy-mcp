@@ -4,6 +4,7 @@ package jobstore
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -105,11 +106,9 @@ func TestNewDirParentsAreFsynced(t *testing.T) {
 			if err := os.Mkdir(base, 0o300); err != nil {
 				t.Fatal(err)
 			}
-			var logged bytes.Buffer
-			oldOutput := log.Writer()
-			log.SetOutput(&logged)
-			made, err := tc.make(base)
-			log.SetOutput(oldOutput)
+			var made []string
+			var err error
+			logged := captureLog(func() { made, err = tc.make(base) })
 			// TempDir's cleanup has to read what it removes.
 			for _, dir := range append([]string{base}, made...) {
 				if err := os.Chmod(dir, 0o700); err != nil {
@@ -120,12 +119,51 @@ func TestNewDirParentsAreFsynced(t *testing.T) {
 				t.Fatalf("err = %v, want a failed parent fsync to be logged only", err)
 			}
 			for _, dir := range made {
-				if want := fmt.Sprintf("creation of %q is not crash-durable", dir); !strings.Contains(logged.String(), want) {
-					t.Errorf("log = %q, want it to contain %q", logged.String(), want)
+				if want := fmt.Sprintf("creation of %q is not crash-durable", dir); !strings.Contains(logged, want) {
+					t.Errorf("log = %q, want it to contain %q", logged, want)
 				}
 			}
 		})
 	}
+}
+
+// TestDurableWritesFsyncTheJobDir pins that meta.json, result.json and exit_code
+// each get a directory fsync, with the same technique as TestNewDirParentsAreFsynced:
+// the directory can be written but not read.
+func TestDurableWritesFsyncTheJobDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a directory whatever its mode")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	logged := captureLog(func() {
+		err = errors.Join(writeMetaAtomic(dir, Meta{ID: "j"}), WriteResultDir(dir, []byte("{}")), WriteExitCodeDir(dir, 0))
+	})
+	// TempDir's cleanup has to read what it removes.
+	if cerr := os.Chmod(dir, 0o700); cerr != nil {
+		t.Error(cerr)
+	}
+	if err != nil {
+		t.Fatalf("err = %v, want a failed directory fsync to be logged only", err)
+	}
+	for _, name := range []string{MetaFile, ResultFile, ExitCodeFile} {
+		if want := name + " is atomic but not crash-durable"; !strings.Contains(logged, want) {
+			t.Errorf("log = %q, want it to contain %q", logged, want)
+		}
+	}
+}
+
+// captureLog returns what fn logs. It swaps the process-wide log output, so a test
+// that uses it must not run in parallel.
+func captureLog(fn func()) string {
+	var logged bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logged)
+	fn()
+	return logged.String()
 }
 
 func TestUpdateMetaPreservesPrivatePerms(t *testing.T) {

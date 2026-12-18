@@ -3,10 +3,16 @@
 package manager
 
 import (
+	"bytes"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tphakala/agy-mcp/v2/internal/jobstore"
+	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
 // TestCrossLockExcludesAcrossInstances: two crossLock instances rooted at the
@@ -136,7 +142,8 @@ func TestCrossLockFailsClosedOnUncreatableDir(t *testing.T) {
 // over more than one new ancestor before the flock. This is functional regression
 // coverage for the deeply-missing-root case the cross-lock success tests do not hit
 // (they root at an existing t.TempDir()); it asserts only that the lock is
-// acquired and its file exists. jobstore's own tests pin MkdirAllDurable's fsyncs.
+// acquired and its file exists. TestStateSubdirCreationIsFsynced pins that tryLock
+// creates its directory with MkdirAllDurable.
 func TestCrossLockTryLockBuildsMissingStateRoot(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state", "nested") // does not exist yet
 	c := newCrossLock(stateDir)
@@ -147,5 +154,47 @@ func TestCrossLockTryLockBuildsMissingStateRoot(t *testing.T) {
 	defer c.unlock("conv:x") // release the held fd, so the test leaves no lock behind
 	if _, err := os.Stat(c.lockPath("conv:x")); err != nil {
 		t.Fatalf("lock file missing after tryLock: %v", err)
+	}
+}
+
+// TestStateSubdirCreationIsFsynced pins that the directories tryLock and
+// EnsurePrivateStateDir make under the state root are flushed in it (issue #119).
+// An fsync has no visible effect, so the state root can be written but not read:
+// that allows the mkdir and refuses the open the fsync needs, which is logged.
+func TestStateSubdirCreationIsFsynced(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a directory whatever its mode")
+	}
+	for _, tc := range []struct {
+		name string
+		make func(root string) error
+		want []string // subdirectories whose creation must be flushed
+	}{
+		{"tryLock", func(root string) error {
+			c := newCrossLock(root)
+			defer c.unlock("conv:x")
+			_, err := c.tryLock("conv:x")
+			return err
+		}, []string{locksDir}},
+		{"EnsurePrivateStateDir", EnsurePrivateStateDir, []string{jobstore.JobsDir, locksDir}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := testutil.StateDir(t)
+			mustChmod(t, root, 0o300)
+			var logged bytes.Buffer
+			oldOutput := log.Writer()
+			log.SetOutput(&logged)
+			err := tc.make(root)
+			log.SetOutput(oldOutput)
+			mustChmod(t, root, 0o700) // TempDir's cleanup has to read it
+			if err != nil {
+				t.Fatalf("err = %v, want a failed parent fsync to be logged only", err)
+			}
+			for _, sub := range tc.want {
+				if want := fmt.Sprintf("creation of %q is not crash-durable", filepath.Join(root, sub)); !strings.Contains(logged.String(), want) {
+					t.Errorf("log = %q, want it to contain %q", logged.String(), want)
+				}
+			}
+		})
 	}
 }
