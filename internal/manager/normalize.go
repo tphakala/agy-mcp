@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,14 +25,7 @@ import (
 // cwd is made absolute without cleaning (absUncleaned). Cleaning first would
 // drop a ".." after a symlink lexically, while a POSIX kernel resolves it from
 // the link's target, so the run would get a directory the caller never named
-// (issue #275). Both the as-written and the cleaned reading are resolved, and
-// the result is the one os.Stat agrees is the directory cwd opens as written.
-// That also covers an OS whose path normalization collapses ".." lexically,
-// without a platform branch. Microsoft documents that Win32 path normalization
-// removes a ".." together with the segment before it ("File path formats on
-// Windows systems", Evaluate relative components); that page does not say
-// whether this happens before a symbolic link is resolved, and it is NOT
-// MEASURED here.
+// (issue #275). resolveAsOpened then picks the reading the OS itself uses.
 //
 // A path the OS cannot open does not fail normalization. With no ".." element
 // it keeps its cleaned absolute form, since cleaning cannot change which
@@ -52,9 +46,30 @@ func normalizeCwd(cwd string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	lexical := filepath.Clean(abs)
+	if resolved, err := resolveAsOpened(abs); err == nil {
+		return resolved, nil
+	}
+	if hasDotDot(abs) {
+		return abs, nil
+	}
+	return filepath.Clean(abs), nil
+}
+
+// resolveAsOpened returns the symlink-resolved form of the directory the OS opens
+// for abs, an absolute path that may still hold a ".." after a symbolic link.
+// Both the as-written and the cleaned reading are resolved, and the result is the
+// one os.Stat agrees is the directory abs opens as written. That covers an OS
+// whose path normalization collapses ".." lexically without a platform branch.
+// Microsoft documents that Win32 path normalization removes a ".." together with
+// the segment before it ("File path formats on Windows systems", Evaluate
+// relative components); that page does not say whether this happens before a
+// symbolic link is resolved, and it is NOT MEASURED here.
+//
+// A path the OS cannot open returns os.Stat's error, never the form of some other
+// directory.
+func resolveAsOpened(abs string) (string, error) {
 	candidates := []string{abs}
-	if lexical != abs {
+	if lexical := filepath.Clean(abs); lexical != abs {
 		candidates = append(candidates, lexical)
 	}
 	for _, p := range candidates {
@@ -62,10 +77,11 @@ func normalizeCwd(cwd string) (string, error) {
 			return resolved, nil
 		}
 	}
-	if hasDotDot(abs) {
-		return abs, nil
+	_, err := os.Stat(abs)
+	if err == nil {
+		err = fmt.Errorf("cannot resolve the symbolic links in %s to the directory it opens", abs)
 	}
-	return lexical, nil
+	return "", err
 }
 
 // hasDotDot reports whether p has a ".." path element. The separator is

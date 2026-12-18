@@ -3,6 +3,8 @@
 package manager
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,5 +63,30 @@ func TestGitAncestorFailsClosedOnUnreadableAncestor(t *testing.T) {
 	root, found, err := gitAncestor(start)
 	if err == nil || found || root != "" {
 		t.Fatalf("gitAncestor = (%q, %v, %v), want an error and no repository", root, found, err)
+	}
+}
+
+// TestGitWorkTreeAboveUnopenablePath: base/locked/../b names base/b only for a
+// resolver that steps over locked without entering it. The OS refuses to open the
+// path, so gitWorkTreeAbove returns that error instead of walking base/b and
+// reporting no repository (issue #283).
+func TestGitWorkTreeAboveUnopenablePath(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can search a directory with no permissions")
+	}
+	base := t.TempDir()
+	locked := filepath.Join(base, "locked")
+	mkdirAll(t, locked)
+	mkdirAll(t, filepath.Join(base, "b"))
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	// Registered after TempDir's own cleanup, so it runs first.
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+
+	// Concatenated, not joined: filepath.Join would clean the ".." away.
+	root, found, err := gitWorkTreeAbove(locked + "/../b")
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("gitWorkTreeAbove = %q, %v, %v; want the permission error of a path the OS cannot open", root, found, err)
 	}
 }

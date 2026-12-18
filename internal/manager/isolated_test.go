@@ -151,37 +151,53 @@ func TestGitWorkTreeAboveRelativeDir(t *testing.T) {
 	}
 }
 
-// TestGitWorkTreeAboveDotDotAfterSymlink: a ".." that follows a symbolic link
-// is resolved after the link, as a POSIX kernel does, so base/a/link/../b
-// names repo/b and the repository is found (issue #271). Cleaning before resolving
-// walks base/a/b instead: with that directory present the repository is
-// missed, and without it the walk fails on a path that exists. base/a/b is
-// walked lexically only when it names the directory dir resolves to, so a
-// repository there is not reported for a run that never enters it.
+// isOpened reports whether path exists and is the file info describes. The test
+// below compares with it rather than with sameDir, which is part of the code under
+// test.
+func isOpened(t *testing.T, info os.FileInfo, path string) bool {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return os.SameFile(info, fi)
+}
+
+// TestGitWorkTreeAboveDotDotAfterSymlink: for a ".." that follows a symbolic link
+// the walk starts at the directory the OS opens, whichever reading it uses
+// (issues #271, #283). base/a/link leads to repo/sub, so base/a/link/../b is
+// repo/b on a POSIX kernel and base/a/b where path normalization collapses ".."
+// before the link is resolved (not measured on Windows here). Each row asks the
+// OS which one it is, so the test holds on either: the repository of the
+// directory opened is reported, the other reading's is not, and a path the OS
+// cannot open is an error rather than a walk of the other reading.
 func TestGitWorkTreeAboveDotDotAfterSymlink(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		decoy     bool // whether base/a/b exists
-		decoyRepo bool // whether base/a/b holds its own .git
+		physicalB bool // whether repo/b exists
+		lexicalB  bool // whether base/a/b exists, as a repository of its own
 		relative  bool // whether dir is passed relative to base/a
 	}{
-		{name: "absolute, decoy present", decoy: true},
-		{name: "absolute, no decoy"},
-		{name: "relative, decoy present", decoy: true, relative: true},
-		{name: "absolute, decoy repository", decoy: true, decoyRepo: true},
+		{name: "absolute, both readings exist", physicalB: true, lexicalB: true},
+		{name: "absolute, only the physical reading exists", physicalB: true},
+		{name: "absolute, only the lexical reading exists", lexicalB: true},
+		{name: "relative, both readings exist", physicalB: true, lexicalB: true, relative: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
 			repo := filepath.Join(base, "repo")
+			lexicalB := filepath.Join(base, "a", "b")
 			mkdirAll(t, filepath.Join(repo, ".git"))
 			mkdirAll(t, filepath.Join(repo, "sub"))
-			mkdirAll(t, filepath.Join(repo, "b"))
 			mkdirAll(t, filepath.Join(base, "a"))
-			if tc.decoy {
-				mkdirAll(t, filepath.Join(base, "a", "b"))
+			if tc.physicalB {
+				mkdirAll(t, filepath.Join(repo, "b"))
 			}
-			if tc.decoyRepo {
-				mkdirAll(t, filepath.Join(base, "a", "b", ".git"))
+			if tc.lexicalB {
+				mkdirAll(t, filepath.Join(lexicalB, ".git"))
 			}
 			if err := os.Symlink(filepath.Join(repo, "sub"), filepath.Join(base, "a", "link")); err != nil {
 				t.Skipf("cannot create a symbolic link here: %v", err)
@@ -196,19 +212,26 @@ func TestGitWorkTreeAboveDotDotAfterSymlink(t *testing.T) {
 			}
 
 			root, found, err := gitWorkTreeAbove(dir)
-			if err != nil || !found {
-				t.Fatalf("gitWorkTreeAbove(%s) = %q, %v, %v; want the repository the link leads into", dir, root, found, err)
+			opened, statErr := os.Stat(dir)
+			if statErr != nil {
+				if err == nil {
+					t.Fatalf("the OS cannot open %s, but gitWorkTreeAbove = %q, %v, nil; want an error", dir, root, found)
+				}
+				return
 			}
-			gotRoot, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				t.Fatalf("gitWorkTreeAbove(%s): %v", dir, err)
+			}
+			want := repo
+			if isOpened(t, opened, lexicalB) {
+				want = lexicalB
+			}
+			wantInfo, err := os.Stat(want)
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantRoot, err := filepath.EvalSymlinks(repo)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if gotRoot != wantRoot {
-				t.Errorf("root = %s, want %s", gotRoot, wantRoot)
+			if !found || !isOpened(t, wantInfo, root) {
+				t.Errorf("gitWorkTreeAbove(%s) = %q, %v; want the repository %s of the directory the OS opens", dir, root, found, want)
 			}
 		})
 	}
