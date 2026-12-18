@@ -1061,7 +1061,7 @@ func (m *Manager) gcEvaluate(l loadedJob, cutoff time.Time) bool {
 	if l.metaErr != nil {
 		if errors.Is(l.metaErr, fs.ErrNotExist) {
 			// meta.json is genuinely missing: an orphan from a crash between
-			// Create's MkdirAll and its meta write, or a partial RemoveAll. It can
+			// Create's mkdir and its meta write, or a partial RemoveAll. It can
 			// never be a live, attributable job (there is no PID or boot id to
 			// check), so the old behavior of skipping it silently and forever let
 			// orphans accumulate without bound. Reap it once it is older than the

@@ -2,6 +2,7 @@ package jobstore
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -165,18 +166,84 @@ func TestCreateAndLoadMeta(t *testing.T) {
 
 func TestCreateCleansUpDirOnWriteFailure(t *testing.T) {
 	s := New(t.TempDir())
-	dir := s.jobDir("j")
-	// Make meta.json a directory so Create's WriteFile fails after MkdirAll has
-	// already created the job dir. Without cleanup the empty dir would be orphaned:
-	// GarbageCollect skips it forever because Load (no meta.json) errors.
-	if err := os.MkdirAll(filepath.Join(dir, "meta.json"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Create(Meta{ID: "j"}); err == nil {
+	// JSON cannot encode a year past 9999, so writing meta.json fails after Create
+	// has made the job dir. Without cleanup the empty dir would stay behind until
+	// GarbageCollect reaps it after the TTL.
+	unwritable := Meta{ID: "j", StartedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}
+	if _, err := s.Create(unwritable); err == nil {
 		t.Fatal("Create should fail when meta.json cannot be written")
 	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.root); err != nil {
+		t.Fatalf("Create failed before it made the store root, so the rollback was not reached: %v", err)
+	}
+	if _, err := os.Stat(s.jobDir("j")); !os.IsNotExist(err) {
 		t.Fatalf("job dir should be removed after a failed Create; stat err = %v", err)
+	}
+}
+
+// TestCreateRefusesExistingJob pins that an id already in the store keeps its
+// data: reusing the directory would hand the new job the old exit code, and a
+// failed meta write would delete the old job.
+func TestCreateRefusesExistingJob(t *testing.T) {
+	s := New(t.TempDir())
+	if _, err := s.Create(Meta{ID: "j", Prompt: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteExitCode("j", 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(Meta{ID: "j", Prompt: "second"}); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("second Create err = %v, want one matching fs.ErrExist", err)
+	}
+	if m, err := s.Load("j"); err != nil || m.Prompt != "first" {
+		t.Errorf("Load after the refused Create = %+v, %v; want the first job's meta", m, err)
+	}
+	if code, ok := s.ExitCode("j"); !ok || code != 7 {
+		t.Errorf("ExitCode after the refused Create = %d, %v; want 7, true", code, ok)
+	}
+}
+
+// TestLoadErrorsLeaveOutThePath pins that no Load error names the state directory,
+// since the manager relays them to MCP clients, and that a missing job still
+// matches fs.ErrNotExist, which garbage collection and the idempotency scan need.
+func TestLoadErrorsLeaveOutThePath(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		setup    func(t *testing.T, dir string)
+		want     string
+		notExist bool
+	}{
+		{"unknown job", func(*testing.T, string) {}, "job j not found: ", true},
+		{"unreadable meta.json", func(t *testing.T, dir string) {
+			t.Helper()
+			if err := os.MkdirAll(MetaPath(dir), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, "read metadata of job j: ", false},
+		{"corrupt meta.json", func(t *testing.T, dir string) {
+			t.Helper()
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(MetaPath(dir), []byte("{nope"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "read metadata of job j: ", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(t.TempDir())
+			tc.setup(t, s.jobDir("j"))
+			_, err := s.Load("j")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load err = %v, want one containing %q", err, tc.want)
+			}
+			if strings.Contains(err.Error(), s.root) {
+				t.Errorf("Load err = %q, want no mention of the store root", err)
+			}
+			if got := errors.Is(err, fs.ErrNotExist); got != tc.notExist {
+				t.Errorf("errors.Is(%v, fs.ErrNotExist) = %v, want %v", err, got, tc.notExist)
+			}
+		})
 	}
 }
 
@@ -378,12 +445,12 @@ func TestMissingAncestorsStopsAtFirstExisting(t *testing.T) {
 
 // TestCreateBuildsAndLoadsThroughMissingStateRoot exercises Create's durable-dir
 // path when several ancestors are missing: a state root nested two levels deep,
-// so MkdirAllDurable must create <root>, <root>/jobs and the job dir, then run its
-// parent-fsync loop over more than one new dir. The parent fsyncs themselves are
-// not observable from a test (fsync has no user-visible effect absent a crash), so
-// this asserts only the functional contract the durable path must preserve: a
-// loadable job dir with meta.json. missingAncestors' own test pins which parents
-// get synced.
+// so MkdirAllDurable must create that root and its jobs directory, then run its
+// parent-fsync loop over more than one new dir. The parent fsyncs themselves have
+// no user-visible effect absent a crash, so this asserts only the functional
+// contract the durable path must preserve: a loadable job dir with meta.json.
+// missingAncestors' own test pins which parents MkdirAllDurable syncs, and
+// TestNewDirParentsAreFsynced that both it and Create do sync them.
 func TestCreateBuildsAndLoadsThroughMissingStateRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "state", "nested") // does not exist yet
 	s := New(root)
@@ -402,9 +469,9 @@ func TestCreateBuildsAndLoadsThroughMissingStateRoot(t *testing.T) {
 // TestMkdirAllDurableCreatesMissingTree pins the exported durable-mkdir helper,
 // now shared by Store.Create and the manager's cross-process lock dir (issue #119):
 // it must build a fully missing directory tree and return nil, and be idempotent on
-// a path that already exists (a second call returns nil). The parent fsyncs are
-// not observable from a test (they have no effect absent a crash), so this pins the
-// functional contract only; missingAncestors' own test pins which parents get synced.
+// a path that already exists (a second call returns nil). This pins the functional
+// contract only: missingAncestors' own test pins which parents get synced, and
+// TestNewDirParentsAreFsynced that they are.
 func TestMkdirAllDurableCreatesMissingTree(t *testing.T) {
 	base := t.TempDir()
 	target := filepath.Join(base, "a", "b", "c")
@@ -419,7 +486,7 @@ func TestMkdirAllDurableCreatesMissingTree(t *testing.T) {
 		t.Fatalf("target = %v, want a directory", info.Mode())
 	}
 	// Idempotent: a second call on an already-existing path returns nil (a smoke check
-	// of the exported contract; the fsync-skip itself is not test-observable).
+	// of the exported contract).
 	if err := MkdirAllDurable(target, 0o700); err != nil {
 		t.Fatalf("MkdirAllDurable(existing): %v", err)
 	}

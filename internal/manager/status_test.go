@@ -152,6 +152,16 @@ func TestStatusInterruptedNoOutput(t *testing.T) {
 	}
 }
 
+// Two startup errors that repeat a caller-chosen value holding a quota word
+// (issue #288, see startupErrorMarkers; the model list is cut to one entry).
+const (
+	quotaSchemaPathStderr = `Error: invalid --json-schema: failed to read schema file "/tmp/nope/quota.json": open /tmp/nope/quota.json: no such file or directory`
+	// What the stderr tail holds when it opens inside the marker.
+	quotaSchemaCutTail = `ema: failed to read schema file "/tmp/nope/quota.json"`
+	quotaModelError    = `invalid model selection (--model "quota-model" --effort ""): model quota-model is not recognized as a known model or custom model in settings` +
+		"\nAvailable models:\n  Gemini 4 Neon (High)"
+)
+
 // TestClassifyAgyError pins the quota/rate-limit matcher: the wording agy has
 // been seen to relay and the common provider spellings map to a retryable
 // ReasonQuotaExhausted, while an ordinary agy error stays ReasonAgyError. The
@@ -191,6 +201,13 @@ func TestClassifyAgyError(t *testing.T) {
 		// The unknown-conversation exclusion needs both of its phrases too.
 		"conversation \"c1\": rate limit exceeded",    // rate limit, only the conversation phrase
 		"model \"x\" not found: quota reached for it", // quota, only the not-found phrase
+		// A startup error is dropped from its marker on, so a wall before it, on the
+		// same line or an earlier one, still classifies.
+		"rate limit hit, invalid model selection (--model \"x\" --effort \"\"): model x is not recognized",
+		"provider returned a rate limit response\nError: invalid --json-schema: schema is not valid JSON: unexpected end of JSON input",
+		// Text that shares only part of a startup marker is not a startup error.
+		"invalid model selection: rate limit exceeded",
+		"invalid --json-schema value: rate limit exceeded",
 	}
 	for _, msg := range quota {
 		if got := classifyAgyError(msg); got != ReasonQuotaExhausted {
@@ -221,6 +238,16 @@ func TestClassifyAgyError(t *testing.T) {
 		// line.
 		`unknown agent "revew" (available: fact-checker, quota-watcher)`,
 		`exit 1: error: unknown agent "revew" (available: fact-checker, quota-watcher)`,
+		// A startup error (issue #288, see startupErrorMarkers) is dropped through
+		// its last line: here a schema's property path and the model list.
+		"Error: invalid --json-schema: invalid JSON Schema standard validation: \"schema://schema.json#\" is not valid against metaschema: jsonschema validation failed with 'https://json-schema.org/draft/2020-12/schema#'\n- at '': 'allOf' failed\n    - at '/properties/quota': 'allOf' failed",
+		// A name that holds a startup marker does not shield the quota word before it.
+		`unknown agent "quota invalid --json-schema: x" (available: fact-checker)`,
+		`conversation "quota invalid model selection (--model x" not found`,
+		// With both markers on the line, the earlier one is where the error begins.
+		`invalid --json-schema: failed to read schema file "/quota invalid model selection (--model x": no such file or directory`,
+		`invalid model selection (--model "quota invalid --json-schema: x" --effort ""): model quota invalid --json-schema: x is not recognized`,
+		"invalid model selection (--model \"nosuch\" --effort \"\"): model nosuch is not recognized as a known model or custom model in settings\nAvailable models:\n  quota-model",
 	}
 	for _, msg := range other {
 		if got := classifyAgyError(msg); got != ReasonAgyError {
@@ -1710,6 +1737,38 @@ func terminalCases() []terminalCase {
 			code: 1, continues: "quota-review",
 			errFile:   `error: conversation "quota-review" not found` + "\n",
 			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: "quota-review",
+		}, {
+			name: "a json_schema path that holds a quota word stays agy_error",
+			code: 1, errFile: quotaSchemaPathStderr + "\n",
+			wantState: StateFailed, wantErrSub: "exit 1: " + quotaSchemaPathStderr, wantReason: ReasonAgyError,
+		}, {
+			// About six mistyped properties make agy's error longer than the tail
+			// (MEASURED against agy 1.6.0), so the tail holds only its later lines.
+			name:      "a json_schema error longer than the stderr tail stays agy_error",
+			code:      1,
+			errFile:   "Error: invalid --json-schema: invalid JSON Schema standard validation\n" + strings.Repeat("    - at '/properties/quota': 'allOf' failed\n", errTailBytes/40),
+			wantState: StateFailed, wantErrSub: "- at '/properties/quota': 'allOf' failed", wantReason: ReasonAgyError,
+		}, {
+			name:      "a json_schema error longer than the stderr lookback stays agy_error",
+			code:      1,
+			errFile:   "Error: invalid --json-schema: invalid JSON Schema standard validation\n" + strings.Repeat("    - at '/properties/quota': 'allOf' failed\n", (errTailBytes+agyErrorLookback)/40),
+			wantState: StateFailed, wantErrSub: "- at '/properties/quota': 'allOf' failed", wantReason: ReasonAgyError,
+		}, {
+			name:      "a json_schema error whose marker the stderr tail cuts stays agy_error",
+			code:      1,
+			errFile:   "Error: invalid --json-sch" + quotaSchemaCutTail + strings.Repeat("x", errTailBytes-len(quotaSchemaCutTail)),
+			wantState: StateFailed, wantErrSub: "exit 1: " + quotaSchemaCutTail, wantReason: ReasonAgyError,
+		}, {
+			name:      "a quota wall before a json_schema error on stderr stays quota_exhausted",
+			code:      1,
+			errFile:   "provider returned a rate limit response\n" + quotaSchemaPathStderr + "\n",
+			wantState: StateFailed, wantErrSub: "exit 1: provider returned a rate limit response", wantReason: ReasonQuotaExhausted,
+		}, {
+			name:      "a model name that holds a quota word stays agy_error",
+			code:      1,
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: quotaModelError},
+			errFile:   "error: " + quotaModelError + "\n",
+			wantState: StateFailed, wantErrSub: quotaModelError, wantReason: ReasonAgyError,
 		}, {
 			name:      "a fresh run is not flagged for an empty id",
 			code:      1,

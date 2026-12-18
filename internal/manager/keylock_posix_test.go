@@ -135,8 +135,8 @@ func TestCrossLockFailsClosedOnUncreatableDir(t *testing.T) {
 // call (issue #119) has to create <root>, <root>/locks and run the durable path
 // over more than one new ancestor before the flock. This is functional regression
 // coverage for the deeply-missing-root case the cross-lock success tests do not hit
-// (they root at an existing t.TempDir()); the parent fsyncs are not observable, so
-// it asserts only that the lock is acquired and its file exists.
+// (they root at an existing t.TempDir()); it asserts only that the lock is
+// acquired and its file exists. jobstore's own tests pin MkdirAllDurable's fsyncs.
 func TestCrossLockTryLockBuildsMissingStateRoot(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state", "nested") // does not exist yet
 	c := newCrossLock(stateDir)

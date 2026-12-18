@@ -128,6 +128,11 @@ const gitWorkTreeRemedy = ", where agy would load that repository's rule files a
 // returned, not read as "no repository" (see gitAncestor). prepareWorkDir and
 // doctor's isolated runs check share it, so the two agree on what refuses an
 // isolated run.
+//
+// Known gap: only the two ends of a chain of links are walked, so a repository
+// that holds just a link in the middle of one is not reported. The same goes for a
+// link behind ".." (base/l/../link), which no caller passes, since config cleans
+// the state root with filepath.Abs (issue #288).
 func gitWorkTreeAbove(dir string) (root string, found bool, err error) {
 	abs, err := absUncleaned(dir)
 	if err != nil {

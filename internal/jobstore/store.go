@@ -5,6 +5,7 @@ package jobstore
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -403,12 +404,18 @@ func MkdirAllDurable(dir string, perm os.FileMode) error {
 		return err
 	}
 	for _, d := range slices.Backward(missing) {
-		parent := filepath.Dir(d)
-		if err := fsyncDir(parent); err != nil {
-			log.Printf("jobstore: parent-dir fsync for %q failed; creation of %q is not crash-durable: %v", parent, d, err)
-		}
+		fsyncParentDir(d)
 	}
 	return nil
+}
+
+// fsyncParentDir makes the creation of dir durable by flushing its entry in its
+// parent. It is best-effort (see MkdirAllDurable): a failure is logged.
+func fsyncParentDir(dir string) {
+	parent := filepath.Dir(dir)
+	if err := fsyncDir(parent); err != nil {
+		log.Printf("jobstore: parent-dir fsync for %q failed; creation of %q is not crash-durable: %v", parent, dir, err)
+	}
 }
 
 // ErrInvalidID is returned when a job id is not a safe path segment.
@@ -433,15 +440,19 @@ func New(dir string) *Store { return &Store{root: filepath.Join(dir, JobsDir)} }
 func (s *Store) jobDir(id string) string { return filepath.Join(s.root, id) }
 
 // validJobID reports whether id is a safe single path segment, with no path
-// separators or parent-directory traversal, so it can never escape the store
-// root when joined into a filesystem path. filepath.IsLocal layers on the
-// platform-specific hazards a hand-rolled check misses: on Windows it rejects
-// reserved device names (CON, NUL, COM1, ...) and any colon form (drive-relative
-// "C:foo", NTFS alternate data stream "foo:bar"). Trailing dots and spaces are
-// rejected explicitly (IsLocal allows them): Win32 path normalization strips
-// them per component, so "job1." would alias job1's directory on Windows.
-// Server-generated ids always pass; this guards against a malicious
-// client-supplied job_id reaching the store.
+// separators or parent-directory traversal, so the path it forms when joined to
+// the store root is lexically inside that root. It says nothing about symlinks: a
+// link planted at jobs/<id> is followed, which on POSIX takes the state
+// directory's owner or root, who can write every job file anyway
+// (manager.VerifyStateDir refuses a directory others can write).
+//
+// filepath.IsLocal layers on the platform-specific hazards a hand-rolled check
+// misses: on Windows it rejects reserved device names (CON, NUL, COM1, ...) and
+// any colon form (drive-relative "C:foo", NTFS alternate data stream "foo:bar").
+// Trailing dots and spaces are rejected explicitly (IsLocal allows them): Win32
+// path normalization strips them per component, so "job1." would alias job1's
+// directory on Windows. Server-generated ids always pass; this guards against a
+// malicious client-supplied job_id reaching the store.
 func validJobID(id string) bool {
 	if id == "" || id == "." || id == ".." {
 		return false
@@ -458,7 +469,9 @@ func validJobID(id string) bool {
 	return filepath.Base(id) == id
 }
 
-// Create writes meta.json for a new job and returns its directory.
+// Create writes meta.json for a new job and returns its directory. An id whose
+// directory already exists is refused with an error matching fs.ErrExist and the
+// directory is left as it is.
 func (s *Store) Create(m Meta) (string, error) {
 	if !validJobID(m.ID) {
 		return "", ErrInvalidID
@@ -466,12 +479,19 @@ func (s *Store) Create(m Meta) (string, error) {
 	dir := s.jobDir(m.ID)
 	// 0700: job dirs hold prompts and full agy output (which often embed source
 	// code), so they must not be readable by other users on a multi-user host.
-	// MkdirAllDurable (not a bare os.MkdirAll) fsyncs each newly created ancestor's
-	// parent so the CREATION of the job dir survives a crash, matching the file-write
-	// durability writeMetaAtomic gives meta.json below (issue #118).
-	if err := MkdirAllDurable(dir, 0o700); err != nil {
+	// The store root may be missing, so it is created first. The job dir itself is
+	// made with os.Mkdir, which fails when it exists: a reused dir would keep the
+	// earlier job's output and exit code, and the rollback below would delete them.
+	// Every parent is fsynced so the CREATION of the job dir survives a crash,
+	// matching the file-write durability writeMetaAtomic gives meta.json below
+	// (issue #118).
+	if err := MkdirAllDurable(s.root, 0o700); err != nil {
 		return "", err
 	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return "", err
+	}
+	fsyncParentDir(dir)
 	// Write meta.json with the same temp+rename pattern UpdateMeta uses, so a crash
 	// mid-write can never leave a torn or zero-length meta.json that Load fails to
 	// parse (which would orphan the dir). A unique id is being created, so no other
@@ -485,12 +505,25 @@ func (s *Store) Create(m Meta) (string, error) {
 	return dir, nil
 }
 
-// Load reads a job's Meta.
+// Load reads a job's Meta. Its errors reach MCP clients, so they name the job but
+// leave out the path LoadDir's errors carry, which holds the state directory and
+// usually the user's home. The cause stays matchable: a job that does not exist
+// matches fs.ErrNotExist.
 func (s *Store) Load(id string) (Meta, error) {
 	if !validJobID(id) {
 		return Meta{}, ErrInvalidID
 	}
-	return LoadDir(s.jobDir(id))
+	m, err := LoadDir(s.jobDir(id))
+	if err == nil {
+		return m, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return Meta{}, fmt.Errorf("job %s not found: %w", id, fs.ErrNotExist)
+	}
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+		err = pathErr.Err
+	}
+	return Meta{}, fmt.Errorf("read metadata of job %s: %w", id, err)
 }
 
 // UpdateMeta atomically rewrites a job's meta.json. The caller supplies a
@@ -526,8 +559,9 @@ func (s *Store) Remove(id string) error {
 
 // Dir returns the on-disk directory for a job (out, err, exit_code live here).
 // Like the other Store methods it guards the id, so a malicious client-supplied
-// job_id can never produce a path that escapes the store root, even for a future
-// caller that does not Load (and thus validate) the id first.
+// job_id can never form a path outside the store root, even for a future caller
+// that does not Load (and thus validate) the id first (see validJobID for what
+// the guard covers).
 func (s *Store) Dir(id string) (string, error) {
 	if !validJobID(id) {
 		return "", ErrInvalidID
