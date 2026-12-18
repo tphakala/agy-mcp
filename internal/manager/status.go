@@ -1702,7 +1702,8 @@ func headHoldsStartupError(dir string) bool {
 // dropped through the end of msg; what comes before it is kept. One that begins
 // before the stderr tail is dropped by readStderrCopy.
 //
-// The unknown-agent and unknown-conversation errors are dropped line by line.
+// The unknown-agent and unknown-conversation errors are dropped line by line, and
+// whole even when the name in one holds a startup error marker.
 //
 // The unknown-agent error lists the available agents, so an agent called
 // quota-watcher is enough. MEASURED against agy 1.4.6 with four agents configured:
@@ -1715,15 +1716,21 @@ func headHoldsStartupError(dir string) bool {
 // isUnknownConversation records. MEASURED against agy 1.6.0 with the id
 // quota-review.
 func withoutRequestErrors(msg string) string {
-	if i := startupErrorIndex(msg); i >= 0 {
-		msg = msg[:i]
-	}
 	var b strings.Builder
 	for line := range strings.Lines(msg) {
-		if lineHasAll(line, `unknown agent "`, "(available:") || lineHasAll(line, `conversation "`, `" not found`) {
-			continue
+		startup := startupErrorIndex(line)
+		unknownName := lineHasAll(line, `unknown agent "`, "(available:") || lineHasAll(line, `conversation "`, `" not found`)
+		switch {
+		case unknownName:
+			// Dropped whole, also when the name itself holds a startup marker.
+		case startup >= 0:
+			b.WriteString(line[:startup])
+		default:
+			b.WriteString(line)
 		}
-		b.WriteString(line)
+		if startup >= 0 {
+			break
+		}
 	}
 	return b.String()
 }

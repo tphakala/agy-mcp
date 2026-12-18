@@ -205,6 +205,9 @@ func TestClassifyAgyError(t *testing.T) {
 		// same line or an earlier one, still classifies.
 		"rate limit hit, invalid model selection (--model \"x\" --effort \"\"): model x is not recognized",
 		"provider returned a rate limit response\nError: invalid --json-schema: schema is not valid JSON: unexpected end of JSON input",
+		// Text that shares only part of a startup marker is not a startup error.
+		"invalid model selection: rate limit exceeded",
+		"invalid --json-schema value: rate limit exceeded",
 	}
 	for _, msg := range quota {
 		if got := classifyAgyError(msg); got != ReasonQuotaExhausted {
@@ -238,6 +241,9 @@ func TestClassifyAgyError(t *testing.T) {
 		// A startup error (issue #288, see startupErrorMarkers) is dropped through
 		// its last line: here a schema's property path and the model list.
 		"Error: invalid --json-schema: invalid JSON Schema standard validation: \"schema://schema.json#\" is not valid against metaschema: jsonschema validation failed with 'https://json-schema.org/draft/2020-12/schema#'\n- at '': 'allOf' failed\n    - at '/properties/quota': 'allOf' failed",
+		// A name that holds a startup marker does not shield the quota word before it.
+		`unknown agent "quota invalid --json-schema: x" (available: fact-checker)`,
+		`conversation "quota invalid model selection (--model x" not found`,
 		"invalid model selection (--model \"nosuch\" --effort \"\"): model nosuch is not recognized as a known model or custom model in settings\nAvailable models:\n  quota-model",
 	}
 	for _, msg := range other {
