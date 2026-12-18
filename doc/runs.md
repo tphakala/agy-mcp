@@ -96,7 +96,7 @@ Two caveats apply to continuations only. Fresh runs take no lock and are unaffec
 
 ### agy's shared server can resume a stopped run
 
-`agy_cancel` and a timeout end the agy process, but the conversation stays in agy's store. agy also has a shared server, off by default, which resumes interrupted conversations when it starts. MEASURED against agy 1.6.0 on Linux: `agy server start`, and `agy agentview`, which starts that server itself, resumed interrupted headless runs and ran their shell commands again. That covered runs stopped by `agy_cancel`, by agy-mcp's timeout, by agy's own `--print-timeout` and by `SIGKILL`. The server keeps running after `agentview` exits, until `agy server stop`.
+`agy_cancel` and a timeout end the agy process, but the conversation stays in agy's store. agy 1.6.0 added a shared server, off by default (agy changelog), which resumes interrupted conversations when it starts. MEASURED against agy 1.6.0 on Linux: `agy server start`, and `agy agentview`, which starts that server itself, resumed interrupted headless runs and ran their shell commands again. That covered runs stopped by `agy_cancel`, by agy-mcp's timeout, by agy's own `--print-timeout` and by `SIGKILL`. The server keeps running after `agentview` exits, until `agy server stop`.
 
 agy-mcp has no control over this: the resumed work runs outside the job, whose state stays `cancelled` or `failed`.
 
