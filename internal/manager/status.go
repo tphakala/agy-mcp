@@ -1648,11 +1648,11 @@ func classifyAgyError(msg string) string {
 	return ReasonAgyError
 }
 
-// withoutUnknownNameLines drops each line of msg in which agy rejects a name the
-// caller chose, so the quota check does not read that name. Otherwise a quota word
-// in it would turn a typo into ReasonQuotaExhausted, telling the caller to wait for
-// a reset that never comes. Reworded text stops being excluded, which is never a
-// new match.
+// withoutUnknownNameLines drops each line of msg that is agy's unknown-agent or
+// unknown-conversation error, so the quota check does not read the names in it.
+// Otherwise a quota word there would turn a typo into ReasonQuotaExhausted, telling
+// the caller to wait for a reset that never comes. Reworded text stops being
+// excluded, which is never a new match.
 //
 // The unknown-agent error lists the available agents, so an agent called
 // quota-watcher is enough. MEASURED against agy 1.4.6 with four agents configured:
