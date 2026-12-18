@@ -121,20 +121,19 @@ const gitWorkTreeRemedy = ", where agy would load that repository's rule files a
 // gitWorkTreeAbove reports the nearest directory at or above dir that holds a
 // .git entry. It walks dir's lexical form when that names the same directory as
 // its symlink-resolved form, then the resolved form, since the state directory
-// may reach dir through a link that sits inside a repository. Symlinks are
-// resolved on dir as given: cleaning it first would drop a ".." after a link
-// lexically and walk a different directory than the one a POSIX kernel opens
-// (issue #271). dir must exist; a relative dir is made absolute first, since a lexical
-// walk of a relative path stops at ".". Errors from either walk are returned,
-// not read as "no repository" (see gitAncestor). prepareWorkDir and doctor's
-// isolated runs check share it, so the two agree on what refuses an isolated
-// run.
+// may reach dir through a link that sits inside a repository. dir is resolved to
+// the directory the OS opens for it, not cleaned first (resolveAsOpened; issues
+// #271, #283). dir must exist; a relative dir is made absolute first, since a
+// lexical walk of a relative path stops at ".". Errors from either walk are
+// returned, not read as "no repository" (see gitAncestor). prepareWorkDir and
+// doctor's isolated runs check share it, so the two agree on what refuses an
+// isolated run.
 func gitWorkTreeAbove(dir string) (root string, found bool, err error) {
 	abs, err := absUncleaned(dir)
 	if err != nil {
 		return "", false, err
 	}
-	resolved, err := filepath.EvalSymlinks(abs)
+	resolved, err := resolveAsOpened(abs)
 	if err != nil {
 		return "", false, err
 	}
