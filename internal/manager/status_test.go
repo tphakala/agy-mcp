@@ -188,6 +188,9 @@ func TestClassifyAgyError(t *testing.T) {
 		"Individual quota reached (available: 0 requests)",                                           // quota, only "(available:"
 		"rate limit hit, unknown agent \"x\" in pool",                                                // rate limit, only the unknown-agent phrase
 		"provider returned a rate limit response\nunknown agent \"revew\" (available: fact-checker)", // rate limit, before the unknown-agent line
+		// The unknown-conversation exclusion needs both of its phrases too.
+		"conversation \"c1\": rate limit exceeded",    // rate limit, only the conversation phrase
+		"model \"x\" not found: quota reached for it", // quota, only the not-found phrase
 	}
 	for _, msg := range quota {
 		if got := classifyAgyError(msg); got != ReasonQuotaExhausted {
