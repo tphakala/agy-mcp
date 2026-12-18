@@ -152,6 +152,14 @@ func TestStatusInterruptedNoOutput(t *testing.T) {
 	}
 }
 
+// Two startup errors that repeat a caller-chosen value holding a quota word
+// (issue #288, see startupErrorMarkers; the model list is cut to one entry).
+const (
+	quotaSchemaPathStderr = `Error: invalid --json-schema: failed to read schema file "/tmp/nope/quota.json": open /tmp/nope/quota.json: no such file or directory`
+	quotaModelError       = `invalid model selection (--model "quota-model" --effort ""): model quota-model is not recognized as a known model or custom model in settings` +
+		"\nAvailable models:\n  Gemini 4 Neon (High)"
+)
+
 // TestClassifyAgyError pins the quota/rate-limit matcher: the wording agy has
 // been seen to relay and the common provider spellings map to a retryable
 // ReasonQuotaExhausted, while an ordinary agy error stays ReasonAgyError. The
@@ -191,6 +199,10 @@ func TestClassifyAgyError(t *testing.T) {
 		// The unknown-conversation exclusion needs both of its phrases too.
 		"conversation \"c1\": rate limit exceeded",    // rate limit, only the conversation phrase
 		"model \"x\" not found: quota reached for it", // quota, only the not-found phrase
+		// A startup error is dropped from its marker on, so a wall before it, on the
+		// same line or an earlier one, still classifies.
+		"rate limit hit, invalid model selection (--model \"x\" --effort \"\"): model x is not recognized",
+		"provider returned a rate limit response\nError: invalid --json-schema: schema is not valid JSON: unexpected end of JSON input",
 	}
 	for _, msg := range quota {
 		if got := classifyAgyError(msg); got != ReasonQuotaExhausted {
@@ -221,6 +233,10 @@ func TestClassifyAgyError(t *testing.T) {
 		// line.
 		`unknown agent "revew" (available: fact-checker, quota-watcher)`,
 		`exit 1: error: unknown agent "revew" (available: fact-checker, quota-watcher)`,
+		// A startup error (issue #288, see startupErrorMarkers) is dropped through
+		// its last line: here a schema's property path and the model list.
+		"Error: invalid --json-schema: invalid JSON Schema standard validation: \"schema://schema.json#\" is not valid against metaschema: jsonschema validation failed with 'https://json-schema.org/draft/2020-12/schema#'\n- at '': 'allOf' failed\n    - at '/properties/quota': 'allOf' failed",
+		"invalid model selection (--model \"nosuch\" --effort \"\"): model nosuch is not recognized as a known model or custom model in settings\nAvailable models:\n  quota-model",
 	}
 	for _, msg := range other {
 		if got := classifyAgyError(msg); got != ReasonAgyError {
@@ -1710,6 +1726,16 @@ func terminalCases() []terminalCase {
 			code: 1, continues: "quota-review",
 			errFile:   `error: conversation "quota-review" not found` + "\n",
 			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: "quota-review",
+		}, {
+			name: "a json_schema path that holds a quota word stays agy_error",
+			code: 1, errFile: quotaSchemaPathStderr + "\n",
+			wantState: StateFailed, wantErrSub: "exit 1: " + quotaSchemaPathStderr, wantReason: ReasonAgyError,
+		}, {
+			name:      "a model name that holds a quota word stays agy_error",
+			code:      1,
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: quotaModelError},
+			errFile:   "error: " + quotaModelError + "\n",
+			wantState: StateFailed, wantErrSub: quotaModelError, wantReason: ReasonAgyError,
 		}, {
 			name:      "a fresh run is not flagged for an empty id",
 			code:      1,

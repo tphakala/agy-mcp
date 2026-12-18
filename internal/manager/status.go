@@ -1642,17 +1642,32 @@ func matchesBackgroundAbort(stderr string) bool {
 // ReasonAgyError, so it never has to name the structural reasons (timeout,
 // spawn-fail, interrupted) that their own branches already know.
 func classifyAgyError(msg string) string {
-	if isQuotaError(withoutUnknownNameLines(msg)) {
+	if isQuotaError(withoutRequestErrors(msg)) {
 		return ReasonQuotaExhausted
 	}
 	return ReasonAgyError
 }
 
-// withoutUnknownNameLines drops each line of msg that is agy's unknown-agent or
-// unknown-conversation error, so the quota check does not read the names in it.
-// Otherwise a quota word there would turn a typo into ReasonQuotaExhausted, telling
-// the caller to wait for a reset that never comes. Reworded text stops being
-// excluded, which is never a new match.
+// startupErrorMarkers open the errors agy prints when it refuses a json_schema or
+// a model before any model call (issue #288). MEASURED against agy 1.6.0: each
+// repeats caller-chosen text both quoted and bare, on the same line and on later
+// ones (the failing property paths of a schema, a newline in the model name, the
+// `Available models:` list), and the run ends there with exit 1. The schema error
+// is on stderr alone, the model error in the payload as well.
+var startupErrorMarkers = []string{"invalid --json-schema: ", "invalid model selection (--model "}
+
+// withoutRequestErrors drops the parts of msg where agy refuses a value the caller
+// chose, so the quota check does not read the names in them. Otherwise a quota word
+// there would turn a typo into ReasonQuotaExhausted, telling the caller to wait for
+// a reset that never comes. Reworded text stops being excluded, which is never a
+// new match.
+//
+// A startup error (startupErrorMarkers) is the last thing agy writes, so it is
+// dropped through the end of msg; what comes before it is kept. Known gap: a schema
+// error longer than errTailBytes reaches here without its first line, so a quota
+// word in its remaining lines is still read.
+//
+// The unknown-agent and unknown-conversation errors are dropped line by line.
 //
 // The unknown-agent error lists the available agents, so an agent called
 // quota-watcher is enough. MEASURED against agy 1.4.6 with four agents configured:
@@ -1664,7 +1679,10 @@ func classifyAgyError(msg string) string {
 // The unknown-conversation error quotes the requested id (issue #285), in the shape
 // isUnknownConversation records. MEASURED against agy 1.6.0 with the id
 // quota-review.
-func withoutUnknownNameLines(msg string) string {
+func withoutRequestErrors(msg string) string {
+	for _, marker := range startupErrorMarkers {
+		msg, _, _ = strings.Cut(msg, marker)
+	}
 	var b strings.Builder
 	for line := range strings.Lines(msg) {
 		if lineHasAll(line, `unknown agent "`, "(available:") || lineHasAll(line, `conversation "`, `" not found`) {
