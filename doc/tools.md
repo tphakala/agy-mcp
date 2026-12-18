@@ -76,6 +76,8 @@ These continue an earlier thread. They are mutually exclusive: setting `continue
 
 Constrains the result to structured output. agy-mcp returns agy's terminal `structured_output` and fails closed when a successful terminal event lacks that field. It deliberately does not run a second, local JSON Schema validator: schema conformance is agy's responsibility, and agy-mcp's is to preserve and select the correct structured-result channel.
 
+The schema root must specify `"type": "object"`. agy refuses any other root, plain text, and a schema file it cannot read (changelog, 1.2.14). MEASURED against agy 1.6.0: it exits 1 at startup, before any model call, and agy-mcp reports the run as `agy_error` with agy's message in `error`. To return a list or a single value, wrap it in an object property.
+
 ### `idempotency_key`
 
 Supply one when a transport failure could leave it ambiguous whether the run started. Reusing the key with the same normalized request returns the existing job instead of starting another; using it for a different request is rejected. The binding lasts while that job remains in the job store (24 hours by default), so this is transport-retry protection rather than a permanent business-level deduplication key.
