@@ -244,6 +244,9 @@ func TestClassifyAgyError(t *testing.T) {
 		// A name that holds a startup marker does not shield the quota word before it.
 		`unknown agent "quota invalid --json-schema: x" (available: fact-checker)`,
 		`conversation "quota invalid model selection (--model x" not found`,
+		// With both markers on the line, the earlier one is where the error begins.
+		`invalid --json-schema: failed to read schema file "/quota invalid model selection (--model x": no such file or directory`,
+		`invalid model selection (--model "quota invalid --json-schema: x" --effort ""): model quota invalid --json-schema: x is not recognized`,
 		"invalid model selection (--model \"nosuch\" --effort \"\"): model nosuch is not recognized as a known model or custom model in settings\nAvailable models:\n  quota-model",
 	}
 	for _, msg := range other {
