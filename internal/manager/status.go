@@ -1326,35 +1326,46 @@ func redactStderrLines(tail string) string {
 	return redactAgyErrorLines(redactSignInURLLines(tail, false))
 }
 
-// readStderrCopy reads the stderr tail that an error message copies. raw is the
-// last errTailBytes of the stderr file, trimmed by trimStderrTail. shown is raw
+// readStderrCopy reads the stderr tail that an error message copies, the last
+// errTailBytes of the stderr file trimmed by trimStderrTail. shown is that tail
 // with sign-in OAuth URL lines omitted (issue #228), any cut AGY_ERROR first
 // line dropped, and other AGY_ERROR lines reduced by redactAgyErrorLines (issue
-// #205). shown is never empty when raw is not: omitting a sign-in URL that
+// #205). shown is empty only when the tail is: omitting a sign-in URL that
 // empties a non-empty tail yields signInURLWithheld, and an AGY_ERROR reduction
 // that empties it yields agyErrorWithheld, so a caller cannot report "no stderr
 // output" or a dangling prefix for stderr that had content.
+//
+// classify is the unreduced tail, for classifyAgyError. It is empty when a startup
+// error (startupErrorMarkers) begins before the tail, since the tail is then the
+// rest of that error and repeats caller-chosen text without the marker that
+// withoutRequestErrors looks for (issue #288). The error's start is looked for in
+// the lookback below and, when that does not reach the start of the file, in the
+// file's head.
 //
 // It reads agyErrorLookback bytes more than the window to find where the window's
 // first line (and preceding line) starts. A file of exactly that many bytes plus
 // the window is treated as not reaching its start, so its first line, if cut, is
 // kept (see copyWindow).
-func readStderrCopy(dir string) (shown, raw string, err error) {
+func readStderrCopy(dir string) (shown, classify string, err error) {
 	const n = errTailBytes + agyErrorLookback
 	b, err := tailFile(jobstore.ErrPath(dir), n)
 	if err != nil {
 		return "", "", err
 	}
 	window, head := copyWindow(b, int64(len(b)) < n)
-	raw = trimStderrTail(window)
-	shown = raw
+	raw := trimStderrTail(window)
+	shown, classify = raw, raw
+	begins := startupErrorIndex(b)
+	if begins >= 0 && begins < len(b)-len(window) || int64(len(b)) == n && headHoldsStartupError(dir) {
+		classify = "" // the window is the rest of that error
+	}
 	switch head {
 	case copyHeadAgyError:
 		// Drop the cut AGY_ERROR fragment through its newline (all of it when
 		// there is none).
 		_, shown, _ = strings.Cut(raw, "\n")
 		if shown == "" && raw != "" {
-			return agyErrorWithheld, raw, nil
+			return agyErrorWithheld, classify, nil
 		}
 	case copyHeadSignInURL:
 		// Drop the sign-in URL line (or its cut tail) through its newline, along
@@ -1362,7 +1373,7 @@ func readStderrCopy(dir string) (shown, raw string, err error) {
 		_, shown, _ = strings.Cut(raw, "\n")
 		shown = strings.TrimLeft(shown, "\r\n")
 		if shown == "" && raw != "" {
-			return signInURLWithheld, raw, nil
+			return signInURLWithheld, classify, nil
 		}
 	case copyHeadNone, copyHeadSignInPrompt:
 		// No head line dropped before redactSignInURLLines.
@@ -1376,13 +1387,13 @@ func readStderrCopy(dir string) (shown, raw string, err error) {
 		shown = strings.TrimLeft(shown, "\r\n")
 	}
 	if shown == "" && raw != "" {
-		return signInURLWithheld, raw, nil
+		return signInURLWithheld, classify, nil
 	}
 	shown = redactAgyErrorLines(shown)
 	if shown == "" && raw != "" {
 		shown = agyErrorWithheld
 	}
-	return shown, raw, nil
+	return shown, classify, nil
 }
 
 // stderrNotices is what a terminal job's captured stderr says about how agy
@@ -1631,12 +1642,12 @@ func matchesBackgroundAbort(stderr string) bool {
 }
 
 // classifyAgyError maps an error message agy produced (a terminal ERROR
-// payload, or a non-zero exit's unreduced stderr tail) to a failure reason. A provider
-// quota, rate-limit or AI credits wall is the one case treated as transient
-// (unless agy's structured line marks it not retryable) and is told apart as
-// ReasonQuotaExhausted; everything else agy reports is
-// ReasonAgyError. applyAgyError may then promote the result to
-// ReasonQuotaExhausted from agy's structured status; it never demotes.
+// payload, or the text readStderrCopy returns to classify) to a failure reason. A
+// provider quota, rate-limit or AI credits wall is the one case treated as
+// transient (unless agy's structured line marks it not retryable) and is told apart
+// as ReasonQuotaExhausted; everything else agy reports is ReasonAgyError.
+// applyAgyError may then promote the result to ReasonQuotaExhausted from agy's
+// structured status; it never demotes.
 //
 // It is only ever called on the branches that would otherwise be a flat
 // ReasonAgyError, so it never has to name the structural reasons (timeout,
@@ -1656,6 +1667,31 @@ func classifyAgyError(msg string) string {
 // is on stderr alone, the model error in the payload as well.
 var startupErrorMarkers = []string{"invalid --json-schema: ", "invalid model selection (--model "}
 
+// startupErrorIndex returns where the first startup error in s begins, or -1.
+func startupErrorIndex(s string) int {
+	first := -1
+	for _, marker := range startupErrorMarkers {
+		if i := strings.Index(s, marker); i >= 0 && (first < 0 || i < first) {
+			first = i
+		}
+	}
+	return first
+}
+
+// headHoldsStartupError reports whether a startup error begins in the first
+// errTailBytes of the job's stderr. agy writes such an error first (MEASURED against
+// agy 1.6.0), and its length has no bound: a 10 KB schema with a wrong type on every
+// field made it 87 KB long. A head that cannot be read counts as holding none.
+func headHoldsStartupError(dir string) bool {
+	f, err := os.Open(jobstore.ErrPath(dir))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	head, _ := io.ReadAll(io.LimitReader(f, errTailBytes))
+	return startupErrorIndex(string(head)) >= 0
+}
+
 // withoutRequestErrors drops the parts of msg where agy refuses a value the caller
 // chose, so the quota check does not read the names in them. Otherwise a quota word
 // there would turn a typo into ReasonQuotaExhausted, telling the caller to wait for
@@ -1663,9 +1699,8 @@ var startupErrorMarkers = []string{"invalid --json-schema: ", "invalid model sel
 // new match.
 //
 // A startup error (startupErrorMarkers) is the last thing agy writes, so it is
-// dropped through the end of msg; what comes before it is kept. Known gap: a schema
-// error longer than errTailBytes reaches here without its first line, so a quota
-// word in its remaining lines is still read.
+// dropped through the end of msg; what comes before it is kept. One that begins
+// before the stderr tail is dropped by readStderrCopy.
 //
 // The unknown-agent and unknown-conversation errors are dropped line by line.
 //
@@ -1680,8 +1715,8 @@ var startupErrorMarkers = []string{"invalid --json-schema: ", "invalid model sel
 // isUnknownConversation records. MEASURED against agy 1.6.0 with the id
 // quota-review.
 func withoutRequestErrors(msg string) string {
-	for _, marker := range startupErrorMarkers {
-		msg, _, _ = strings.Cut(msg, marker)
+	if i := startupErrorIndex(msg); i >= 0 {
+		msg = msg[:i]
 	}
 	var b strings.Builder
 	for line := range strings.Lines(msg) {
@@ -1768,17 +1803,17 @@ func matchesCreditsWall(msg string) bool {
 // msg is what Status.Error carries: the stderr tail with each sign-in OAuth URL
 // line omitted (issue #228) and each AGY_ERROR line reduced to its canonical
 // status or dropped (issue #205). classifyMsg is the same summary built from
-// the unreduced tail, for classifyAgyError, so redaction cannot change a
-// failure_reason.
+// readStderrCopy's classify text, for classifyAgyError, so redaction cannot change
+// a failure_reason.
 func errorSummary(dir string, code int) (msg, classifyMsg string) {
-	shown, raw, err := readStderrCopy(dir)
+	shown, classify, err := readStderrCopy(dir)
 	if err != nil {
 		// The stderr file exists but cannot be read; say so rather than implying
 		// the run produced no error output.
 		msg = fmt.Sprintf("exit %d: <stderr unavailable: %v>", code, err)
 		return msg, msg
 	}
-	if raw == "" {
+	if shown == "" {
 		// A readable but empty stderr. Naming it beats the dangling "exit N:" that
 		// trimming a colon with nothing after it used to leave behind, which read
 		// as a truncated message rather than as an absence of one.
@@ -1786,7 +1821,7 @@ func errorSummary(dir string, code int) (msg, classifyMsg string) {
 		return msg, msg
 	}
 	prefix := "exit " + strconv.Itoa(code) + ": "
-	return prefix + shown, prefix + raw
+	return prefix + shown, prefix + classify
 }
 
 // spawnFailMessage explains a 127 exit. The supervisor writes 127 both when it

@@ -156,7 +156,9 @@ func TestStatusInterruptedNoOutput(t *testing.T) {
 // (issue #288, see startupErrorMarkers; the model list is cut to one entry).
 const (
 	quotaSchemaPathStderr = `Error: invalid --json-schema: failed to read schema file "/tmp/nope/quota.json": open /tmp/nope/quota.json: no such file or directory`
-	quotaModelError       = `invalid model selection (--model "quota-model" --effort ""): model quota-model is not recognized as a known model or custom model in settings` +
+	// What the stderr tail holds when it opens inside the marker.
+	quotaSchemaCutTail = `ema: failed to read schema file "/tmp/nope/quota.json"`
+	quotaModelError    = `invalid model selection (--model "quota-model" --effort ""): model quota-model is not recognized as a known model or custom model in settings` +
 		"\nAvailable models:\n  Gemini 4 Neon (High)"
 )
 
@@ -1730,6 +1732,28 @@ func terminalCases() []terminalCase {
 			name: "a json_schema path that holds a quota word stays agy_error",
 			code: 1, errFile: quotaSchemaPathStderr + "\n",
 			wantState: StateFailed, wantErrSub: "exit 1: " + quotaSchemaPathStderr, wantReason: ReasonAgyError,
+		}, {
+			// About six mistyped properties make agy's error longer than the tail
+			// (MEASURED against agy 1.6.0), so the tail holds only its later lines.
+			name:      "a json_schema error longer than the stderr tail stays agy_error",
+			code:      1,
+			errFile:   "Error: invalid --json-schema: invalid JSON Schema standard validation\n" + strings.Repeat("    - at '/properties/quota': 'allOf' failed\n", errTailBytes/40),
+			wantState: StateFailed, wantErrSub: "- at '/properties/quota': 'allOf' failed", wantReason: ReasonAgyError,
+		}, {
+			name:      "a json_schema error longer than the stderr lookback stays agy_error",
+			code:      1,
+			errFile:   "Error: invalid --json-schema: invalid JSON Schema standard validation\n" + strings.Repeat("    - at '/properties/quota': 'allOf' failed\n", (errTailBytes+agyErrorLookback)/40),
+			wantState: StateFailed, wantErrSub: "- at '/properties/quota': 'allOf' failed", wantReason: ReasonAgyError,
+		}, {
+			name:      "a json_schema error whose marker the stderr tail cuts stays agy_error",
+			code:      1,
+			errFile:   "Error: invalid --json-sch" + quotaSchemaCutTail + strings.Repeat("x", errTailBytes-len(quotaSchemaCutTail)),
+			wantState: StateFailed, wantErrSub: "exit 1: " + quotaSchemaCutTail, wantReason: ReasonAgyError,
+		}, {
+			name:      "a quota wall before a json_schema error on stderr stays quota_exhausted",
+			code:      1,
+			errFile:   "provider returned a rate limit response\n" + quotaSchemaPathStderr + "\n",
+			wantState: StateFailed, wantErrSub: "exit 1: provider returned a rate limit response", wantReason: ReasonQuotaExhausted,
 		}, {
 			name:      "a model name that holds a quota word stays agy_error",
 			code:      1,
