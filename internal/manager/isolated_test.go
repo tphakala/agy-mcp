@@ -151,6 +151,21 @@ func TestGitWorkTreeAboveRelativeDir(t *testing.T) {
 	}
 }
 
+// isOpened reports whether path exists and is the file info describes. The test
+// below compares with it rather than with sameDir, which is part of the code under
+// test.
+func isOpened(t *testing.T, info os.FileInfo, path string) bool {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return os.SameFile(info, fi)
+}
+
 // TestGitWorkTreeAboveDotDotAfterSymlink: for a ".." that follows a symbolic link
 // the walk starts at the directory the OS opens, whichever reading it uses
 // (issues #271, #283). base/a/link leads to repo/sub, so base/a/link/../b is
@@ -197,7 +212,8 @@ func TestGitWorkTreeAboveDotDotAfterSymlink(t *testing.T) {
 			}
 
 			root, found, err := gitWorkTreeAbove(dir)
-			if _, statErr := os.Stat(dir); statErr != nil {
+			opened, statErr := os.Stat(dir)
+			if statErr != nil {
 				if err == nil {
 					t.Fatalf("the OS cannot open %s, but gitWorkTreeAbove = %q, %v, nil; want an error", dir, root, found)
 				}
@@ -207,10 +223,14 @@ func TestGitWorkTreeAboveDotDotAfterSymlink(t *testing.T) {
 				t.Fatalf("gitWorkTreeAbove(%s): %v", dir, err)
 			}
 			want := repo
-			if sameDir(dir, lexicalB) {
+			if isOpened(t, opened, lexicalB) {
 				want = lexicalB
 			}
-			if !found || !sameDir(root, want) {
+			wantInfo, err := os.Stat(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !found || !isOpened(t, wantInfo, root) {
 				t.Errorf("gitWorkTreeAbove(%s) = %q, %v; want the repository %s of the directory the OS opens", dir, root, found, want)
 			}
 		})
