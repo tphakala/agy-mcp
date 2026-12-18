@@ -1642,31 +1642,35 @@ func matchesBackgroundAbort(stderr string) bool {
 // ReasonAgyError, so it never has to name the structural reasons (timeout,
 // spawn-fail, interrupted) that their own branches already know.
 func classifyAgyError(msg string) string {
-	if isQuotaError(withoutUnknownAgentLines(msg)) {
+	if isQuotaError(withoutUnknownNameLines(msg)) {
 		return ReasonQuotaExhausted
 	}
 	return ReasonAgyError
 }
 
-// withoutUnknownAgentLines drops each line of msg that is agy's unknown-agent
-// error, so the quota check does not read it. agy lists the available agents in
-// that line, so an agent whose name carries a quota word (say quota-watcher)
-// would otherwise turn any agent typo into ReasonQuotaExhausted, telling the
-// caller to wait for a reset that never comes.
+// withoutUnknownNameLines drops each line of msg in which agy rejects a name the
+// caller chose, so the quota check does not read that name. Otherwise a quota word
+// in it would turn a typo into ReasonQuotaExhausted, telling the caller to wait for
+// a reset that never comes. Reworded text stops being excluded, which is never a
+// new match.
 //
-// MEASURED against agy 1.4.6 with four agents configured, one named
-// quota-watcher: the payload error is one line, `unknown agent "<name>"
-// (available: <agents>)`, and the stderr line is `error: ` followed by that
-// text; errorSummary prefixes `exit 1: `. agy has failed an unknown --agent
-// this way since 1.3.4 (changelog); an older agy runs its default agent
-// (changelog). Reworded text stops being excluded, which is today's
-// behaviour, never a new match.
-func withoutUnknownAgentLines(msg string) string {
+// The unknown-agent error lists the available agents, so an agent called
+// quota-watcher is enough. MEASURED against agy 1.4.6 with four agents configured:
+// the payload error is one line, `unknown agent "<name>" (available: <agents>)`,
+// and the stderr line is `error: ` followed by that text; errorSummary prefixes
+// `exit 1: `. agy has failed an unknown --agent this way since 1.3.4 (changelog);
+// an older agy runs its default agent (changelog).
+//
+// The unknown-conversation error quotes the requested id (issue #285), in the shape
+// isUnknownConversation records. MEASURED against agy 1.6.0 with the id
+// quota-review.
+func withoutUnknownNameLines(msg string) string {
 	var b strings.Builder
 	for line := range strings.Lines(msg) {
-		if !lineHasAll(line, `unknown agent "`, "(available:") {
-			b.WriteString(line)
+		if lineHasAll(line, `unknown agent "`, "(available:") || lineHasAll(line, `conversation "`, `" not found`) {
+			continue
 		}
+		b.WriteString(line)
 	}
 	return b.String()
 }

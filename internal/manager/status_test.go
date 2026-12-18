@@ -1695,6 +1695,19 @@ func terminalCases() []terminalCase {
 			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: `"c1"`,
 			wantUnknownConv: true,
 		}, {
+			// MEASURED against agy 1.6.0. The payload error is classified on one path and
+			// the stderr line on the other, so the next row drops the payload.
+			name: "an unknown conversation id that holds a quota word stays agy_error",
+			code: 1, continues: "quota-review",
+			res:       &streamjson.Result{Status: streamjson.StatusError, Error: `conversation "quota-review" not found`, ConversationID: "quota-review"},
+			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: "quota-review",
+			wantUnknownConv: true,
+		}, {
+			name: "an unknown conversation id that holds a quota word stays agy_error from stderr alone",
+			code: 1, continues: "quota-review",
+			errFile:   `error: conversation "quota-review" not found` + "\n",
+			wantState: StateFailed, wantErrSub: "not found", wantReason: ReasonAgyError, wantConvID: "quota-review",
+		}, {
 			name:      "a fresh run is not flagged for an empty id",
 			code:      1,
 			res:       &streamjson.Result{Status: streamjson.StatusError, Error: `conversation "" not found`},
