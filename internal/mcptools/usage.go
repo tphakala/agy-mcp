@@ -126,6 +126,7 @@ func registerUsage(s *mcp.Server, src usageSource) {
 		Description: "Report how much agy quota is left, per quota group (for example Gemini Models, shared by every Gemini model, Flash and Pro alike), with a level per group: ok, low, critical or exhausted. " +
 			"The level comes from the group's tightest window (5h or weekly), counts a window whose reset time has passed as full, and uses the server's thresholds: low below 25 percent remaining, critical below 5, exhausted at 0 (AGY_MCP_USAGE_LOW and AGY_MCP_USAGE_CRITICAL change the first two). " +
 			"It spends no model quota: it runs agy's /usage command, which starts no agent turn. " +
+			"A Gemini API key sign-in has no account quota: asking agy then fails with an error that says so, and once a call or the background refresh got that error, priority optional refuses nothing. " +
 			"Check it before optional work, and pass priority optional to agy_run or agy_run_sync so the server refuses the run while the model's group is low; the same reading rides on the quota field of run, status and wait results. " +
 			"max_age bounds how old a cached reading may be (default 60s, minimum 10s); a fresh reading takes a few seconds. " +
 			"Shells out to the agy CLI, so it fails if agy is missing from PATH or not authenticated.",

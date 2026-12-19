@@ -89,6 +89,12 @@ func TestDecodeUsageEnvelopeDetectsModelTurn(t *testing.T) {
 	if !errors.Is(err, errUsageModelTurn) {
 		t.Fatalf("error = %v, want errUsageModelTurn", err)
 	}
+	// A turn spent quota whatever the reply says, so it is checked before the
+	// API key wording.
+	raw = `{"conversation_id":"abc-123","status":"ERROR","error":"` + usageNoQuotaText + `","num_turns":1}`
+	if _, err = decodeUsageEnvelope([]byte(raw)); !errors.Is(err, errUsageModelTurn) {
+		t.Fatalf("error = %v, want errUsageModelTurn", err)
+	}
 	// A SUCCESS envelope with no command and no turn is a shape error, not a latch.
 	_, err = decodeUsageEnvelope([]byte(`{"status":"SUCCESS"}`))
 	if err == nil || errors.Is(err, errUsageModelTurn) {
@@ -635,6 +641,13 @@ func TestUsageModelTurnOnFailureExitLatches(t *testing.T) {
 	}
 }
 
+// startRefresh runs one refresher tick; nil means the backoff held it back.
+func startRefresh(m *Manager) *quotaFlight {
+	m.quota.mu.Lock()
+	defer m.quota.mu.Unlock()
+	return m.startRefreshLocked()
+}
+
 // A refresher tick inside the failure backoff starts no probe, the same rule
 // Usage applies, and one after the backoff does.
 func TestRefreshHonoursFailureBackoff(t *testing.T) {
@@ -646,22 +659,78 @@ func TestRefreshHonoursFailureBackoff(t *testing.T) {
 	if _, err := m.Usage(t.Context(), time.Minute); err == nil {
 		t.Fatal("expected the stub's failure")
 	}
-	refresh := func() *quotaFlight {
-		m.quota.mu.Lock()
-		defer m.quota.mu.Unlock()
-		return m.startRefreshLocked()
-	}
 	off.Store(int64(usageErrorBackoff - time.Second))
-	if f := refresh(); f != nil {
+	if f := startRefresh(m); f != nil {
 		t.Fatal("refresh started a probe inside the failure backoff")
 	}
 	off.Store(int64(usageErrorBackoff + time.Second))
-	f := refresh()
+	f := startRefresh(m)
 	if f == nil {
 		t.Fatal("refresh started no probe after the backoff")
 	}
 	<-f.done
 	if calls.Load() != 2 {
 		t.Fatalf("probes = %d, want 2", calls.Load())
+	}
+}
+
+// apiKeyUsageEnvelope is agy 1.6.1's whole stdout for the quota probe under a
+// Gemini API key sign-in, where it exits 2 (MEASURED), without the token counts.
+const apiKeyUsageEnvelope = `{"conversation_id":"","status":"ERROR","response":"","error":"/usage failed: not available with a Gemini API key; see https://aistudio.google.com/usage for the key's usage","duration_seconds":0,"num_turns":0,"finished_reason":"error"}`
+
+// TestUsageNoQuotaSignIn follows one server whose agy moves from an account to a
+// Gemini API key and back. While agy says the sign-in has no quota, the account's
+// reading is gone, so it refuses no optional run, and the refresher asks once per
+// usageNoQuotaBackoff. An agy_usage call asks sooner, and a good answer puts the
+// refresher back on its normal schedule.
+func TestUsageNoQuotaSignIn(t *testing.T) {
+	var apiKey atomic.Bool
+	m, off := quotaTestManager(t, time.Minute, func(context.Context) ([]byte, error) {
+		if apiKey.Load() {
+			return []byte(apiKeyUsageEnvelope), errors.New("agy /usage: exit status 2")
+		}
+		return []byte(measuredUsageEnvelope), nil
+	})
+	optional := StartRequest{Priority: PriorityOptional, Model: "gemini-3.8-flash-high"}
+	// refresh runs a refresher tick at the given time and reports whether it probed.
+	refresh := func(at time.Duration) bool {
+		t.Helper()
+		off.Store(int64(at))
+		f := startRefresh(m)
+		if f == nil {
+			return false
+		}
+		<-f.done
+		return true
+	}
+
+	if !refresh(0) || m.checkPriority(optional) == nil {
+		t.Fatal("setup: the account's low reading does not refuse an optional run")
+	}
+
+	apiKey.Store(true)
+	switched := 2 * time.Minute
+	off.Store(int64(switched))
+	if _, err := m.Usage(t.Context(), time.Minute); !errors.Is(err, errUsageNoQuota) {
+		t.Fatalf("Usage error = %v, want %v", err, errUsageNoQuota)
+	}
+	if err := m.checkPriority(optional); err != nil {
+		t.Errorf("optional run refused on the previous sign-in's reading: %v", err)
+	}
+	if refresh(switched + usageNoQuotaBackoff - time.Second) {
+		t.Error("the refresher probed again inside the no-quota backoff")
+	}
+	again := switched + usageNoQuotaBackoff + time.Second
+	if !refresh(again) {
+		t.Error("the refresher never asked again")
+	}
+
+	apiKey.Store(false)
+	off.Store(int64(again + usageErrorBackoff + time.Second))
+	if _, err := m.Usage(t.Context(), time.Minute); err != nil {
+		t.Fatalf("Usage after the sign-in changed back: %v", err)
+	}
+	if !refresh(again + usageErrorBackoff + 2*time.Second) {
+		t.Error("the refresher did not resume after a good reading")
 	}
 }

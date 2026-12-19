@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tphakala/agy-mcp/v2/internal/streamjson"
 )
 
 // Run priorities. PriorityOptional lets StartJob refuse a run whose model's
@@ -35,6 +37,11 @@ const (
 	// usageErrorBackoff is how long a failed probe is remembered, so a broken agy
 	// is not re-spawned on every call.
 	usageErrorBackoff = 30 * time.Second
+	// usageNoQuotaBackoff is how long the background refresher waits after agy said
+	// that its sign-in has no account quota (issue #245). Only a change of sign-in
+	// alters that answer, and an agy_usage call, which uses usageErrorBackoff, can ask
+	// sooner.
+	usageNoQuotaBackoff = time.Hour
 	// usageSnapshotFloor is the shortest max age of a snapshot the guard and the
 	// piggyback will use; see quotaMaxAge.
 	usageSnapshotFloor = 10 * time.Minute
@@ -43,6 +50,17 @@ const (
 // errUsageModelTurn marks a /usage reply that was a model turn rather than a
 // command answer: it spent quota. See decodeUsageEnvelope.
 var errUsageModelTurn = errors.New("agy answered /usage with a model turn")
+
+// errUsageNoQuota reports that agy has no account quota to show, because it is
+// signed in with a Gemini API key (issue #245). See usageNoQuotaText.
+var errUsageNoQuota = errors.New("no account quota for this sign-in: agy uses a Gemini API key, whose usage is shown at https://aistudio.google.com/usage")
+
+// usageNoQuotaText is the part of the envelope's error that identifies an API key
+// sign-in. MEASURED against agy 1.6.1 on Linux: /usage exits 2 at once, and the
+// envelope has status ERROR, no conversation id, zero turns and the error "/usage
+// failed: not available with a Gemini API key; see
+// https://aistudio.google.com/usage for the key's usage".
+const usageNoQuotaText = "not available with a Gemini API key"
 
 // QuotaLevel is how little quota a group has left.
 type QuotaLevel string
@@ -149,6 +167,7 @@ type usageEnvelope struct {
 	Status         string `json:"status"`
 	NumTurns       int    `json:"num_turns"`
 	ConversationID string `json:"conversation_id"`
+	Error          string `json:"error"`
 	Command        struct {
 		Name string `json:"name"`
 		Data struct {
@@ -182,6 +201,9 @@ func decodeUsageEnvelope(raw []byte) ([]QuotaGroup, error) {
 	// was treated as a prompt: report it distinctly so the caller stops probing.
 	if env.Command.Name != usageCommandName && (env.NumTurns > 0 || env.ConversationID != "") {
 		return nil, fmt.Errorf("agy usage: envelope command %q with %d turn(s): %w", env.Command.Name, env.NumTurns, errUsageModelTurn)
+	}
+	if env.Status == streamjson.StatusError && strings.Contains(env.Error, usageNoQuotaText) {
+		return nil, errUsageNoQuota
 	}
 	if err := validateListingFraming(usageCommandName, env.Status, env.Command.Name); err != nil {
 		return nil, err
@@ -341,10 +363,15 @@ func (m *Manager) startFetchLocked() *quotaFlight {
 
 // startRefreshLocked starts or joins a background refresh, or returns nil when a
 // probe failed within the last usageErrorBackoff, so a refresher tick honours the
-// same backoff as Usage. c.mu must be held.
+// same backoff as Usage. After a no-quota answer it waits usageNoQuotaBackoff.
+// c.mu must be held.
 func (m *Manager) startRefreshLocked() *quotaFlight {
 	c := &m.quota
-	if c.lastErr != nil && m.now().Sub(c.lastErrAt) < usageErrorBackoff {
+	backoff := usageErrorBackoff
+	if errors.Is(c.lastErr, errUsageNoQuota) {
+		backoff = usageNoQuotaBackoff
+	}
+	if c.lastErr != nil && m.now().Sub(c.lastErrAt) < backoff {
 		return nil
 	}
 	return m.startFetchLocked()
@@ -360,8 +387,12 @@ func (m *Manager) fetchQuota(f *quotaFlight) {
 	} else if len(raw) > 0 {
 		// A failure exit can still carry a model-turn reply on stdout; it spent
 		// quota just the same, so it must trip the latch, never count as a reading.
-		if _, derr := decodeUsageEnvelope(raw); errors.Is(derr, errUsageModelTurn) {
+		// It is also how agy answers for a sign-in without account quota (issue #245).
+		switch _, derr := decodeUsageEnvelope(raw); {
+		case errors.Is(derr, errUsageModelTurn):
 			err = fmt.Errorf("%w; %w", err, derr)
+		case errors.Is(derr, errUsageNoQuota):
+			err = derr
 		}
 	}
 	c := &m.quota
@@ -380,6 +411,10 @@ func (m *Manager) fetchQuota(f *quotaFlight) {
 			log.Printf("agy usage probe disabled: %v", err)
 		} else if c.lastErr == nil {
 			log.Printf("agy usage probe failed: %v", err)
+		}
+		if errors.Is(err, errUsageNoQuota) {
+			// An earlier reading belongs to a sign-in agy no longer uses (issue #245).
+			c.snap = QuotaSnapshot{}
 		}
 		c.lastErr, c.lastErrAt = err, now
 		f.err = err
