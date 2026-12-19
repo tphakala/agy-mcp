@@ -759,17 +759,24 @@ func TestQuotaFieldOmittedWhenNil(t *testing.T) {
 	}
 }
 
-// Claude Code keeps only the first 2048 characters of a server's instructions
-// (MEASURED: the agy server's instructions arrive cut at that offset). The
-// continuation and fan-out notes must start inside that window, so a new bullet
-// above them cannot silently push them out of the client's view.
-func TestServerInstructionsKeepNotesInView(t *testing.T) {
+// TestServerInstructionsKeepSafetyAndNotesInView: some clients keep only the
+// start of a server's instructions. An earlier Claude Code cut them at 2048
+// characters (MEASURED); 2.1.353 delivered this text whole. The safety paragraph
+// and every note must end inside that window, so everything before the tool guide
+// has to fit.
+func TestServerInstructionsKeepSafetyAndNotesInView(t *testing.T) {
 	t.Parallel()
 	const clientLimit = 2048
-	for _, note := range []string{"- Continue a prior thread", "- Fan out freely"} {
-		i := strings.Index(serverInstructions, note)
-		if i < 0 || i >= clientLimit {
-			t.Errorf("note %q starts at %d, want inside the first %d characters", note, i, clientLimit)
+	head, _, ok := strings.Cut(serverInstructions, "\n\nChoosing a tool:")
+	if !ok {
+		t.Fatal("instructions have no \"Choosing a tool:\" section")
+	}
+	if len(head) > clientLimit {
+		t.Errorf("the text before the tool guide is %d characters, want at most %d", len(head), clientLimit)
+	}
+	for _, section := range []string{"\n\nTreating a result safely:", "\n\nNotes:\n"} {
+		if !strings.Contains(head, section) {
+			t.Errorf("section %q does not come before the tool guide", section)
 		}
 	}
 }
