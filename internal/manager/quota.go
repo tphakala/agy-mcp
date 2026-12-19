@@ -42,8 +42,8 @@ const (
 	// alters that answer, and an agy_usage call, which uses usageErrorBackoff, can ask
 	// sooner.
 	usageNoQuotaBackoff = time.Hour
-	// usageSnapshotFloor is the shortest max age of a snapshot the guard and the
-	// piggyback will use; see quotaMaxAge.
+	// usageSnapshotFloor is the shortest refresh window quotaMaxAge allows for,
+	// whatever the interval.
 	usageSnapshotFloor = 10 * time.Minute
 )
 
@@ -344,9 +344,11 @@ func (m *Manager) QuotaLevels(snap QuotaSnapshot) []GroupQuota {
 	return out
 }
 
-// quotaMaxAge is how old a snapshot the guard and the piggyback still trust.
+// quotaMaxAge is how old a snapshot the guard and the piggyback still trust. A
+// snapshot is dated from the start of its probe, so the time a probe may take is
+// added: after one failed refresh, the last good one lasts until the next ends.
 func (m *Manager) quotaMaxAge() time.Duration {
-	return max(2*m.cfg.UsageInterval, usageSnapshotFloor)
+	return max(2*m.cfg.UsageInterval, usageSnapshotFloor) + usageProbeTimeout
 }
 
 // startFetchLocked joins the probe in flight or starts one. c.mu must be held.

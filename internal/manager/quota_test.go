@@ -550,9 +550,9 @@ func TestCachedQuotaIsPureRead(t *testing.T) {
 }
 
 // TestQuotaTrustAgeFollowsInterval pins quotaMaxAge: a snapshot is trusted for
-// twice the refresh interval, not for the 10m floor alone, and both the cached
-// read and the optional-run guard use that age. With no snapshot at all the
-// guard lets the run through.
+// twice the refresh interval plus the time a probe may take, not for the 10m
+// floor alone, and both the cached read and the optional-run guard use that age.
+// With no snapshot at all the guard lets the run through.
 func TestQuotaTrustAgeFollowsInterval(t *testing.T) {
 	var calls atomic.Int32
 	m, off := quotaTestManager(t, 30*time.Minute, okStub(&calls))
@@ -569,7 +569,8 @@ func TestQuotaTrustAgeFollowsInterval(t *testing.T) {
 	}{
 		{45 * time.Minute, true}, // between the interval and twice it
 		{59 * time.Minute, true},
-		{61 * time.Minute, false}, // past twice the interval
+		{60*time.Minute + 20*time.Second, true}, // one refresh failed and the next is still running
+		{61 * time.Minute, false},               // past twice the interval and a probe
 	} {
 		off.Store(int64(tc.at))
 		if _, ok := m.CachedQuota(); ok != tc.trusted {
