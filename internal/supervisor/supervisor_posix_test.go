@@ -106,6 +106,22 @@ func TestSupervisorSpawnFailureWritesSentinel(t *testing.T) {
 	}
 }
 
+// TestSupervisorSignalDeathIsNotSpawnFailure: Go reports a signal death as exit
+// code -1, which is also ExitSpawnFail, so run must map it to 128+signal before
+// it writes the sentinel. Without that, an agy the kernel killed would read as
+// one that never started.
+func TestSupervisorSignalDeathIsNotSpawnFailure(t *testing.T) {
+	dir := writeJob(t, writeScript(t, "kill -KILL $$\n"), []string{"-p", "x"})
+
+	if err := Run(dir); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	code, _ := os.ReadFile(jobstore.ExitCodePath(dir))
+	if got := strings.TrimSpace(string(code)); got != "137" {
+		t.Fatalf("exit_code = %q, want 137 (128+SIGKILL)", got)
+	}
+}
+
 // TestSupervisorRecordsSkippedLinesInErrFile drives a malformed agy stream
 // through the real supervisor and asserts that the "skipped N unreadable
 // line(s)" note persist emits reaches the job's err file, and that the valid
