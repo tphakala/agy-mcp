@@ -93,7 +93,7 @@ type QuotaGroup struct {
 // QuotaSnapshot is one reading of /usage. Levels are not stored: they depend on
 // the clock and the thresholds, so they are computed at read time.
 type QuotaSnapshot struct {
-	CheckedAt time.Time
+	CheckedAt time.Time // when the probe started, so quota spent while it ran may be missing
 	Groups    []QuotaGroup
 }
 
@@ -380,6 +380,7 @@ func (m *Manager) startRefreshLocked() *quotaFlight {
 // fetchQuota runs one probe on its own context, so a caller that gives up does
 // not abort the probe the others are waiting on, and records the outcome.
 func (m *Manager) fetchQuota(f *quotaFlight) {
+	asked := m.now()
 	raw, err := m.readUsage(context.Background())
 	var groups []QuotaGroup
 	if err == nil {
@@ -397,12 +398,11 @@ func (m *Manager) fetchQuota(f *quotaFlight) {
 	}
 	c := &m.quota
 	c.mu.Lock()
-	now := m.now()
 	if err == nil {
 		if c.lastErr != nil {
 			log.Printf("agy usage probe recovered")
 		}
-		c.snap = QuotaSnapshot{CheckedAt: now, Groups: groups}
+		c.snap = QuotaSnapshot{CheckedAt: asked, Groups: groups}
 		c.lastErr = nil
 		f.snap = c.snap
 	} else {
@@ -416,7 +416,7 @@ func (m *Manager) fetchQuota(f *quotaFlight) {
 			// An earlier reading belongs to a sign-in agy no longer uses (issue #245).
 			c.snap = QuotaSnapshot{}
 		}
-		c.lastErr, c.lastErrAt = err, now
+		c.lastErr, c.lastErrAt = err, m.now()
 		f.err = err
 	}
 	c.inflight = nil

@@ -341,6 +341,42 @@ func TestUsageCacheTTLAndMaxAge(t *testing.T) {
 	usageAt(t0+66*time.Second, time.Second, 4, "max_age 1s on a 5s-old snapshot")
 }
 
+// TestUsageCheckedAtIsWhenAgyWasAsked: a probe takes seconds, and anything that
+// spent quota meanwhile may be missing from its reading, so the reading is dated
+// from the start of the probe. A failed probe's backoff still counts from its end.
+func TestUsageCheckedAtIsWhenAgyWasAsked(t *testing.T) {
+	const probe = 20 * time.Second
+	var calls atomic.Int32
+	var off *atomic.Int64
+	m, off := quotaTestManager(t, 0, func(context.Context) ([]byte, error) {
+		off.Add(int64(probe))
+		if calls.Add(1) > 1 {
+			return nil, errors.New("agy usage: boom")
+		}
+		return []byte(measuredUsageEnvelope), nil
+	})
+	asked := m.now()
+	snap, err := m.Usage(t.Context(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snap.CheckedAt.Equal(asked) {
+		t.Errorf("CheckedAt = %v, want the start of the probe %v", snap.CheckedAt, asked)
+	}
+
+	off.Add(int64(time.Minute))
+	if _, err := m.Usage(t.Context(), time.Minute); err == nil {
+		t.Fatal("expected the probe to fail")
+	}
+	off.Add(int64(usageErrorBackoff - time.Second))
+	if _, err := m.Usage(t.Context(), time.Minute); err == nil {
+		t.Fatal("expected the remembered failure")
+	}
+	if got := calls.Load(); got != 2 {
+		t.Errorf("calls = %d, want 2: the backoff counts from the end of the failed probe", got)
+	}
+}
+
 func TestUsageNegativeCache(t *testing.T) {
 	var calls atomic.Int32
 	var fail atomic.Bool
