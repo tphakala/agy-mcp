@@ -993,8 +993,8 @@ type terminalCase struct {
 // The contract the rows encode:
 //
 //   - Every terminal state carries whatever answer the run produced. A cancel, a
-//     timeout, a crash and a 127 all lose the same work, so none of them may
-//     report nothing while a sibling reports text.
+//     timeout and a crash all lose the same work, so none of them may report
+//     nothing while a sibling reports text.
 //   - Partial is decided by where that text came from, not by the state. A
 //     response agy itself marked SUCCESS is complete even if the job was then
 //     killed, unless the timed-out run's stderr has the print-timeout notice; a
@@ -1518,16 +1518,15 @@ func terminalCases() []terminalCase {
 			wantState: StateFailed, wantResult: "as far as I got", wantPartial: true,
 			wantErrSub: "timeout", wantReason: ReasonTimeout,
 		}, {
-			// The bug: 127 never carried any text, though the branch beside it
-			// argues that a crashed run loses its answer exactly as a timed-out one
-			// does. A true spawn failure has no text, so nothing is lost there; a
-			// genuine agy exiting 127 does.
-			name: "a real agy 127 carries the stream",
-			code: jobstore.ExitSpawnFail, out: "agy said this much",
+			// 127 is spelled out, not taken from jobstore: it is a code agy (or a
+			// wrapper script configured as agy) can exit with after it started, so it
+			// must never read as a spawn failure.
+			name: "a real exit 127 is a crash, not a spawn failure",
+			code: 127, out: "agy said this much", errFile: "agy: internal tool not found",
 			wantState: StateFailed, wantResult: "agy said this much", wantPartial: true,
-			wantErrSub: "could not exec the agy binary", wantReason: ReasonSpawnFailed,
+			wantErrSub: "exit 127: agy: internal tool not found", wantReason: ReasonAgyError,
 		}, {
-			name:      "a true spawn failure has nothing to carry",
+			name:      "a spawn failure has nothing to carry",
 			code:      jobstore.ExitSpawnFail,
 			wantState: StateFailed, wantErrSub: "could not exec the agy binary", wantReason: ReasonSpawnFailed,
 		}, {
@@ -1633,7 +1632,7 @@ func terminalCases() []terminalCase {
 			wantState: StateFailed, wantErrSub: "exit 3: error: " + measuredAgyErrorLine1 + "\n" + wireAgyErrorPrefix + "NOT_FOUND (code 404)", wantReason: ReasonAgyError,
 			wantRetryable: new(false), wantErrorID: measuredAgyErrorID,
 		}, {
-			name: "a 127 reduces agy's AGY_ERROR line in the stderr it appends",
+			name: "a spawn failure reduces an AGY_ERROR line in the stderr it appends",
 			code: jobstore.ExitSpawnFail, errFile: measuredAgyErrorStderr,
 			wantState: StateFailed, wantErrSub: "; stderr: error: " + measuredAgyErrorLine1 + "\n" + wireAgyErrorPrefix + "NOT_FOUND (code 404)", wantReason: ReasonSpawnFailed,
 		}, {
@@ -2645,29 +2644,10 @@ func TestRecoverInterruptedSignInRequired(t *testing.T) {
 	assertNoSignInURLLeak(t, st.Error)
 }
 
-// TestStatusSpawnFail: ExitSpawnFail (127) with no stderr (a true spawn failure)
-// gets a dedicated message instead of a bare "exit 127:".
-func TestStatusSpawnFail(t *testing.T) {
-	m := newManager(t, managerOpts{})
-	dir := createJob(t, m, "j")
-	_ = os.WriteFile(jobstore.ErrPath(dir), []byte(""), 0o644)
-	_ = m.store.WriteExitCode("j", jobstore.ExitSpawnFail)
-
-	st, _ := m.Status("j")
-	if st.State != StateFailed {
-		t.Fatalf("state = %q, want failed", st.State)
-	}
-	if !strings.Contains(st.Error, "could not exec the agy binary") {
-		t.Fatalf("error = %q, want a dedicated spawn-failure message", st.Error)
-	}
-}
-
-// TestStatusExit127SurfacesStderr: 127 is also a valid agy exit code, so when
-// agy itself exits 127 (with stderr) the message must surface that stderr rather
-// than masking it behind the spawn-failure text.
-// spawnFailMessage names an unreadable stderr rather than dropping the error,
-// the same way errorSummary does. Without this the branch has no coverage at
-// all, and removing it leaves the whole package green.
+// TestStatusSpawnFailNamesUnreadableStderr: spawnFailMessage names an unreadable
+// stderr rather than dropping the error, the same way errorSummary does. Without
+// this the branch has no coverage at all, and removing it leaves the whole
+// package green.
 //
 // POSIX only, for the reason TestErrorSummaryDistinguishesEmptyStderr's
 // unreadable row is: on Windows a directory's Size() is 0, so tailFile sizes a
@@ -2693,22 +2673,10 @@ func TestStatusSpawnFailNamesUnreadableStderr(t *testing.T) {
 	if !strings.Contains(st.Error, "stderr unavailable:") {
 		t.Fatalf("error = %q, want the unreadable stderr named", st.Error)
 	}
-	// The 127 explanation must survive alongside it, so the added clause
+	// The spawn-failure explanation must survive alongside it, so the added clause
 	// supplements the message rather than replacing it.
 	if !strings.Contains(st.Error, "could not exec the agy binary") {
 		t.Fatalf("error = %q, want the spawn-failure explanation kept", st.Error)
-	}
-}
-
-func TestStatusExit127SurfacesStderr(t *testing.T) {
-	m := newManager(t, managerOpts{})
-	dir := createJob(t, m, "j")
-	_ = os.WriteFile(jobstore.ErrPath(dir), []byte("agy: internal tool not found\n"), 0o644)
-	_ = m.store.WriteExitCode("j", jobstore.ExitSpawnFail)
-
-	st, _ := m.Status("j")
-	if st.State != StateFailed || !strings.Contains(st.Error, "internal tool not found") {
-		t.Fatalf("error = %q, want it to surface agy's stderr for a real 127 exit", st.Error)
 	}
 }
 

@@ -87,10 +87,10 @@ func TestSupervisorRunsAgyInMetaCwd(t *testing.T) {
 	}
 }
 
-// TestSupervisorSpawnFailureWrites127: when agy cannot be exec'd, the supervisor
-// writes the spawn-failure sentinel and returns the exec error, so Status can
-// report "agy did not start" rather than a bare interruption.
-func TestSupervisorSpawnFailureWrites127(t *testing.T) {
+// TestSupervisorSpawnFailureWritesSentinel: when agy cannot be exec'd, the
+// supervisor writes the spawn-failure sentinel and returns the exec error, so
+// Status can report "agy did not start" rather than a bare interruption.
+func TestSupervisorSpawnFailureWritesSentinel(t *testing.T) {
 	dir := t.TempDir()
 	writeMeta(t, dir, jobstore.Meta{
 		ID: "j", AgyPath: filepath.Join(dir, "nonexistent-agy"), Args: []string{"-p", "x"},
@@ -103,6 +103,22 @@ func TestSupervisorSpawnFailureWrites127(t *testing.T) {
 	code, _ := os.ReadFile(jobstore.ExitCodePath(dir))
 	if got := strings.TrimSpace(string(code)); got != strconv.Itoa(jobstore.ExitSpawnFail) {
 		t.Fatalf("exit_code = %q, want %d (spawn failure)", got, jobstore.ExitSpawnFail)
+	}
+}
+
+// TestSupervisorSignalDeathIsNotSpawnFailure: Go reports a signal death as exit
+// code -1, which is also ExitSpawnFail, so run must map it to 128+signal before
+// it writes the sentinel. Without that, an agy the kernel killed would read as
+// one that never started.
+func TestSupervisorSignalDeathIsNotSpawnFailure(t *testing.T) {
+	dir := writeJob(t, writeScript(t, "kill -KILL $$\n"), []string{"-p", "x"})
+
+	if err := Run(dir); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	code, _ := os.ReadFile(jobstore.ExitCodePath(dir))
+	if got := strings.TrimSpace(string(code)); got != "137" {
+		t.Fatalf("exit_code = %q, want 137 (128+SIGKILL)", got)
 	}
 }
 
