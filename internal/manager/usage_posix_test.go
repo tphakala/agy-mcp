@@ -44,6 +44,28 @@ func TestUsageProbeIncludesStderrOnError(t *testing.T) {
 	}
 }
 
+// Only agy's own "no account quota" answer is reported as one; any other failure
+// with the same exit code keeps its error.
+func TestUsageProbeRecognizesNoQuotaSignIn(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		envelope string
+		want     string
+	}{
+		{"API key sign-in", apiKeyUsageEnvelope, "no account quota for this sign-in: agy uses a Gemini API key, whose usage is shown at https://aistudio.google.com/usage"},
+		{"other wording", `{"status":"ERROR","error":"/usage failed: backend unavailable"}`, "agy /usage: exit status 2: error: /usage failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agy := testutil.WriteFakeAgy(t, testutil.FakeAgy{UsageRaw: tc.envelope, Stderr: "error: /usage failed", Exit: 2})
+			m := newManager(t, managerOpts{agyPath: agy})
+			_, err := m.Usage(t.Context(), time.Minute)
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("Usage error = %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
 // runJSONProbe hands back stdout with a failure exit, so a model-turn reply that
 // agy printed before exiting non-zero still trips the latch.
 func TestUsageProbeKeepsStdoutOnFailureExit(t *testing.T) {

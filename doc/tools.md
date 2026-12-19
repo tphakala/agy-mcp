@@ -115,6 +115,8 @@ Without `dir`, the list omits the ephemeral per-call workspaces the agy-openai-s
 
 The call starts no agent turn and spends no model quota (agy changelog 1.1.11; MEASURED against agy 1.2.16). Adding `--disable-slash-commands` turns `/usage` into a model prompt (MEASURED against agy 1.2.16), so the probe never carries it, and a reply that shows a model turn switches probing off for the rest of the server process. The probe runs in its own session because agy 1.2.x otherwise stops on SIGTTOU when it shares a controlling terminal.
 
+A Gemini API key sign-in has no account quota, so `agy_usage` fails with an error that starts with `no account quota for this sign-in`. MEASURED against agy 1.6.1 on Linux, with `modelProvider` set to `gemini` in agy's `settings.json` and `GEMINI_API_KEY` set: `/usage` exits 2 and points to the key's usage in AI Studio.
+
 Each group has a `level` set by its tightest window, usually the 5h or the weekly limit. With the default thresholds:
 
 | Level | Remaining quota |
@@ -132,6 +134,8 @@ Readings are cached in memory per server process, for 60 seconds by default. `ma
 
 With `AGY_MCP_USAGE_INTERVAL` above zero (5 minutes by default) the server also refreshes the reading in the background. `agy_run`, `agy_run_sync`, `agy_status` and `agy_wait` results carry a compact `quota` field read from that cache. It never waits on agy, and it is absent when there is no reading younger than twice the interval (at least 10 minutes).
 
+When agy answers that the sign-in has no account quota, the server drops any earlier reading, which belongs to another sign-in, and the background refresh asks again at most once an hour. After changing agy's sign-in, an `agy_usage` call that is not answered from the cache picks the change up sooner.
+
 ### Skipping optional work
 
 `priority: optional` on `agy_run` or `agy_run_sync` marks work that may be skipped, such as a peer review or a second opinion. When the run's model belongs to a group at `low`, `critical` or `exhausted`, the run is refused before any job starts, as a tool error naming the group, level, remaining percent and reset time. The refusal creates no job, so there is no `failure_reason`; report the skip instead of retrying.
@@ -140,6 +144,7 @@ The guard fails open. None of these refuse a run:
 
 - no reading, or one that is too old
 - a failed probe with no trusted earlier reading (an earlier reading inside the window above still applies)
+- a sign-in with no account quota, once a probe has seen it (until then an earlier reading inside the window above still applies)
 - a model outside a known group (only Gemini models are matched to one), or an omitted model with no `AGY_MCP_DEFAULT_MODEL`
 
 `priority: normal` always runs. `priority` is not part of the `idempotency_key` match: a retry whose key already names a job returns that job whatever its priority and the current quota.

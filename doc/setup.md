@@ -59,7 +59,7 @@ Settings come from the server's environment.
 | `AGY_MCP_DEFAULT_MODEL` | agy default | default model, as an id (`gemini-3.1-pro-high`), not a display label |
 | `AGY_MCP_HTTP_TOKEN` | (none) | optional bearer token for HTTP mode; empty = unauthenticated |
 | `AGY_MCP_SYNC_WAIT_CAP` | `90s` | inline-wait ceiling for `agy_run_sync` and `agy_wait`: the default when no `wait` is given, and the clamp for a larger one; a Go duration that does not parse as positive is ignored |
-| `AGY_MCP_USAGE_INTERVAL` | `5m` | how often the server refreshes its quota reading in the background (a Go duration of at least 1m); `0` disables background probing, leaving only explicit `agy_usage` calls to probe; a bad value fails startup |
+| `AGY_MCP_USAGE_INTERVAL` | `5m` | how often the server refreshes its quota reading in the background (a Go duration of at least 1m), or at most once an hour while agy's sign-in has no account quota; `0` disables background probing, leaving only explicit `agy_usage` calls to probe; a bad value fails startup |
 | `AGY_MCP_USAGE_LOW` | `25` | remaining quota percent (`25` or `25%`) below which a group reports `low`; a bad value, or `AGY_MCP_USAGE_CRITICAL` above it, fails startup |
 | `AGY_MCP_USAGE_CRITICAL` | `5` | remaining quota percent below which a group reports `critical` |
 | `AGY_MCP_WAIT_READY_FILE` | (none) | absolute path `wait-job` and `hook-wait` create once their signal handler is installed, see [Interrupting a wait](claude-code.md#interrupting-a-wait); empty = nothing is written |

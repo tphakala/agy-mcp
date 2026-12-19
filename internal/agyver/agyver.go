@@ -213,9 +213,8 @@ import (
 //     agy-mcp has no idle watchdog of its own, so such a wait counts against the
 //     job's timeout like any other time the run takes.
 //   - 1.5.11 makes /usage exit 2 in -p runs under a GEMINI_API_KEY sign-in,
-//     which has no account quota (changelog; NOT MEASURED). agy_usage then
-//     returns the probe's error, and priority optional does not refuse a run
-//     without a fresh quota reading.
+//     which has no account quota (changelog). usageNoQuotaText in internal/manager
+//     recognizes that answer and records its MEASURED shape.
 //   - 1.5.13 fixed json and stream-json results reporting ERROR, with a failed
 //     attempt's error, for runs that succeeded after agy retried a model request
 //     (changelog). agy-mcp fails a job whose payload status is ERROR whatever
