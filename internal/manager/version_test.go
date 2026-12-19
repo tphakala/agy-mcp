@@ -439,13 +439,14 @@ func TestVersionOutputForMessage(t *testing.T) {
 // stdout and stderr, so an AGY_ERROR line can land after other bytes or in another
 // spelling, where redactAgyErrorLines does not recognise it. The text from such a
 // marker to the end of its segment is cut, line terminators are kept, and a later
-// line that starts with the exact prefix is still reduced (issue #211).
+// line that starts with the exact prefix is still reduced (issue #211). A file name
+// that holds the marker is kept (issue #212).
 func TestVersionOutputForMessageCutsAgyErrorNotAtLineStart(t *testing.T) {
 	obj := measuredAgyErrorJSON
 	for _, tc := range []struct {
 		name string
 		raw  string
-		want string // the unquoted result
+		want string // the unquoted result; `""` checks only that nothing leaks
 	}{
 		{"after other text", "loading " + wireAgyErrorPrefix + obj + "\n", "loading"},
 		{"lowercase at column 0", "agy_error: " + obj + "\n", `""`},
@@ -461,6 +462,29 @@ func TestVersionOutputForMessageCutsAgyErrorNotAtLineStart(t *testing.T) {
 			"loading " + wireAgyErrorPrefix + obj + "\r" + wireAgyErrorPrefix + obj + "\n",
 			"loading \rAGY_ERROR: NOT_FOUND (code 404)",
 		},
+		{
+			"a file name is not a marker",
+			"open /home/u/.agy_error.log: permission denied\n",
+			"open /home/u/.agy_error.log: permission denied",
+		},
+		{
+			"a file name before a cause with a hyphen",
+			"open /home/u/.agy_error.log: read-only file system\n",
+			"open /home/u/.agy_error.log: read-only file system",
+		},
+		{
+			"a rotated file name before a cause with a slash",
+			"write /home/u/.agy_error.log.1: input/output error\n",
+			"write /home/u/.agy_error.log.1: input/output error",
+		},
+		{
+			"a file name before a cause with a comma and parentheses",
+			"log /home/u/.agy_error.log: permission denied (os error 13), using stderr\n",
+			"log /home/u/.agy_error.log: permission denied (os error 13), using stderr",
+		},
+		{"a marker without a file extension", "loading agy_error: permission denied\n", "loading"},
+		{"a marker after a file name", "log /u/.agy_error.log then " + wireAgyErrorPrefix + obj + "\n", `""`},
+		{"a separator other than a space before the colon", "AGY_ERROR\x1b[0m: " + obj + "\n", `""`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := versionOutputForMessage(tc.raw)

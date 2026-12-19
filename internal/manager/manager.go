@@ -375,13 +375,19 @@ var (
 	textRunRE = regexp.MustCompile(`[^\r\n]+`)
 	// agyErrorMarkerRE finds the AGY_ERROR marker in any case.
 	agyErrorMarkerRE = regexp.MustCompile(`(?i)agy_error`)
+	// agyErrorFileRE matches a marker that is part of a file name, such as
+	// .agy_error.log, through the end of its run. Widen the set with care: it must
+	// exclude the braces and quotes of an AGY_ERROR JSON payload and the underscore
+	// of a second marker.
+	agyErrorFileRE = regexp.MustCompile(`(?i)^agy_error\.[a-z][a-z0-9 .,:()/-]*$`)
 )
 
 // cutSplicedAgyError cuts every run of text at an AGY_ERROR marker, the text
 // AGY_ERROR in any case, unless the run starts with the exact agyErrorPrefix, which
-// redactAgyErrorLines reduces. What precedes the marker is kept; the rest of the
-// run is dropped. Line and carriage-return terminators are kept, so a later run is
-// never joined onto a cut one.
+// redactAgyErrorLines reduces, or the marker only names a file (agyErrorFileRE,
+// issue #212). What precedes the marker is kept; the rest of the run is dropped.
+// Line and carriage-return terminators are kept, so a later run is never joined
+// onto a cut one.
 func cutSplicedAgyError(raw string) string {
 	// The marker regexp has no literal prefix and is slow on large output, and
 	// the usual output holds no marker at all.
@@ -393,6 +399,9 @@ func cutSplicedAgyError(raw string) string {
 			return run
 		}
 		if loc := agyErrorMarkerRE.FindStringIndex(run); loc != nil {
+			if agyErrorFileRE.MatchString(run[loc[0]:]) {
+				return run
+			}
 			return run[:loc[0]]
 		}
 		return run
