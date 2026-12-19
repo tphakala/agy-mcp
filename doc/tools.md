@@ -46,8 +46,9 @@ Pass `model` as an **id** (`gemini-3.1-pro-high`), the form `list_models` return
 
 The only accepted value is `accept-edits`; any other value is rejected before the run starts.
 
-- `plan` is refused because agy ignores `--mode plan` while slash command expansion is disabled, which agy-mcp does on every run so prompts stay literal. The run would apply edits instead of only planning (MEASURED against agy 1.1.15, 1.1.27, 1.4.6 and 1.4.8, [#219](https://github.com/tphakala/agy-mcp/issues/219)). To ask for a run without edits, say so in the prompt.
+- `plan` is refused because agy ignores `--mode plan` while slash command expansion is disabled, which agy-mcp does on every run so prompts stay literal. The run would apply edits instead of only planning (MEASURED against agy 1.1.15, 1.1.27, 1.4.6, 1.4.8 and 1.6.1, [#219](https://github.com/tphakala/agy-mcp/issues/219)). To ask for a run without edits, say so in the prompt.
 - `accept-edits` is forwarded as given. Under `--dangerously-skip-permissions`, which every run passes, it made no observable difference compared with a run without `--mode` (MEASURED against agy 1.4.8: a file write and a shell command were applied either way).
+- A default Agent Mode of `plan` in agy's own settings should not stop a run: agy accepted `agentMode` set to `plan` through `--settings` and the run still wrote the file it was asked for, with no warning (MEASURED against agy 1.6.1 in print mode, with and without `--disable-slash-commands`; a value saved in `settings.json` was not tested separately, [#221](https://github.com/tphakala/agy-mcp/issues/221)).
 - With no `mode`, a run on agy 1.5.7 or newer starts in agy's Auto mode wherever Auto mode is available (agy's changelog). MEASURED against agy 1.5.16 on a Linux host where agy's terminal sandbox cannot run, Auto is not available there and each measured run reported agy's `always-proceed` permission mode. On a host where the sandbox runs, whether Auto sandboxes an agy-mcp run's commands is not measured.
 
 ### `sandbox`
