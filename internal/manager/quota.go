@@ -435,9 +435,11 @@ func (m *Manager) awaitFlight(ctx context.Context, f *quotaFlight) (QuotaSnapsho
 	}
 }
 
-// Usage returns a quota snapshot no older than maxAge (60s when zero, floored at
-// 10s), probing agy when the cache cannot answer. Concurrent callers share one
-// probe, and a failed probe is remembered for 30s.
+// Usage returns the cached quota snapshot when it is younger than maxAge (60s when
+// zero, floored at 10s), and the result of a probe otherwise. Concurrent callers
+// share one probe, and a failed probe is remembered for 30s. A probe's snapshot is
+// dated from its start, so one that was slow or already in progress can be older
+// than maxAge.
 func (m *Manager) Usage(ctx context.Context, maxAge time.Duration) (QuotaSnapshot, error) {
 	if maxAge == 0 {
 		maxAge = usageDefaultMaxAge
