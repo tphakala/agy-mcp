@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -214,9 +216,45 @@ func resolveExitCode(raw int, waitFailed, timedOut, cancelled bool) int {
 	return raw
 }
 
+// startError explains a failed cmd.Start. With SysProcAttr set, as
+// proc.ConfigureSession sets it, Go reports a chdir that failed in the child as an
+// error on the executable, so a cwd that does not exist and a missing agy read the
+// same. The cwd is checked here instead, and named when it is unusable.
+func startError(err error, cwd string) error {
+	if cwd == "" {
+		return err
+	}
+	probe := cwd
+	if runtime.GOOS != "windows" {
+		// Looking up "." inside cwd needs search permission on it, as the chdir does.
+		probe += "/."
+	}
+	fi, statErr := os.Stat(probe)
+	if statErr == nil {
+		if fi.IsDir() {
+			return err
+		}
+		statErr = errors.New("not a directory")
+	}
+	if pe, ok := errors.AsType[*fs.PathError](statErr); ok {
+		statErr = pe.Err // without the probed path, which is not how the caller wrote it
+	}
+	return fmt.Errorf("cannot use the working directory %q: %w", cwd, statErr)
+}
+
+// failStart records why agy could not be started and returns err. The reason goes
+// to the err file first and the sentinel last. The manager reports the reason
+// (spawnFailMessage) and discards this process's own stderr, so nothing else keeps it.
+func failStart(jobDir string, errF io.Writer, err error) error {
+	_, _ = fmt.Fprintln(errF, err)
+	_ = jobstore.WriteExitCodeDir(jobDir, jobstore.ExitSpawnFail)
+	return err
+}
+
 // Run executes the agy process described by jobDir/meta.json. It captures
 // stdout to jobDir/out and stderr to jobDir/err, redirects agy stdin from
 // /dev/null, and writes jobDir/exit_code on completion (including on cancel).
+// When agy cannot be started, jobDir/err holds the reason instead.
 // Run returns an error only for setup failures, not for a non-zero agy exit.
 func Run(jobDir string) error {
 	return run(jobDir, killGrace, drainGrace)
@@ -266,7 +304,7 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 	defer func() { _ = errF.Close() }()
 	devnull, err := os.Open(os.DevNull)
 	if err != nil {
-		return err
+		return failStart(jobDir, errF, err)
 	}
 	defer func() { _ = devnull.Close() }()
 
@@ -291,7 +329,7 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 	// only on a real EOF or when this function closes the read end deliberately.
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		return err
+		return failStart(jobDir, errF, err)
 	}
 	defer func() { _ = pr.Close() }()
 	cmd.Stdout = pw
@@ -310,8 +348,7 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 
 	if err := cmd.Start(); err != nil {
 		_ = pw.Close()
-		_ = jobstore.WriteExitCodeDir(jobDir, jobstore.ExitSpawnFail)
-		return err
+		return failStart(jobDir, errF, startError(err, m.Cwd))
 	}
 	// Drop the parent's write end now that the child holds its own, so the reader
 	// sees EOF once agy and its descendants are gone. Keeping it open here would
@@ -328,8 +365,7 @@ func run(jobDir string, grace, drainWait time.Duration) error {
 		// unexpected failure as fatal, killing agy so it cannot outlive the sentinel.
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		_ = jobstore.WriteExitCodeDir(jobDir, jobstore.ExitSpawnFail)
-		return err
+		return failStart(jobDir, errF, err)
 	}
 	defer func() { _ = grp.Close() }()
 

@@ -93,7 +93,7 @@ const (
 const (
 	ReasonQuotaExhausted = "quota_exhausted" // agy hit a provider quota, rate-limit or AI credits wall; transient unless Status.Retryable is false
 	ReasonTimeout        = "timeout"         // the run outlived its timeout: agy-mcp killed it, or agy's own --print-timeout cut the turn short
-	ReasonSpawnFailed    = "spawn_failed"    // the agy binary could not be started
+	ReasonSpawnFailed    = "spawn_failed"    // agy could not be started; Status.Error says why
 	ReasonAgyError       = "agy_error"       // agy itself reported an error, exited non-zero, refused tool actions under its permission policy, or returned an indeterminate result
 	ReasonInterrupted    = "interrupted"     // the job process vanished without writing a result
 	// ReasonBackgroundAborted: agy ended the run itself (a clean exit, with a
@@ -1896,10 +1896,11 @@ func errorSummary(dir string, code int) (msg, classifyMsg string) {
 }
 
 // spawnFailMessage explains a job whose agy the supervisor could not start. The
-// captured stderr is normally empty then; anything it does hold is appended, with
-// sign-in OAuth URL lines omitted and AGY_ERROR lines reduced as errorSummary does.
+// supervisor writes the reason to the stderr file, which agy never got to use (see
+// run in internal/supervisor), and it is appended here with sign-in OAuth URL lines
+// omitted and AGY_ERROR lines reduced as errorSummary does.
 func spawnFailMessage(dir string) string {
-	msg := "the supervisor could not exec the agy binary (check the configured agy path)"
+	msg := "the supervisor could not start agy"
 	shown, _, err := readStderrCopy(dir)
 	switch {
 	case err != nil:
@@ -1907,7 +1908,7 @@ func spawnFailMessage(dir string) string {
 		// rather than silently dropping it.
 		msg += fmt.Sprintf("; stderr unavailable: %v", err)
 	case shown != "":
-		msg += "; stderr: " + shown
+		msg += ": " + shown
 	}
 	return msg
 }

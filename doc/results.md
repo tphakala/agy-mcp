@@ -56,7 +56,7 @@ An authoritative result stays non-partial even if the process is then cancelled 
 |---|---|
 | `quota_exhausted` | agy hit a provider quota, rate-limit or AI credits wall. Transient unless agy reports it with `retryable` false: wait for the reset, then retry. |
 | `timeout` | The run outlived its timeout: agy-mcp killed it, or agy's own `--print-timeout` expired mid-turn and agy returned only what it had, possibly nothing. |
-| `spawn_failed` | The agy binary could not be started. |
+| `spawn_failed` | agy could not be started. `error` says why, for example a `cwd` that does not exist, or a prompt too long to pass as one command-line argument (128 KiB or more on Linux with 4 KiB pages). |
 | `agy_error` | agy itself reported an error, exited non-zero, refused a tool action under its permission policy, or returned an indeterminate result. |
 | `interrupted` | The job process vanished without writing a result. |
 | `background_aborted` | agy ended the run itself and its output shows it went idle with outstanding background shell tasks and killed them, so the response is only progress narration. Re-run with any verification [in the foreground](runs.md#run-verification-in-the-foreground). |
@@ -92,7 +92,7 @@ When `retryable` is `false`, the note instead says to fix the cause rather than 
 - An unrecognized model name is a local error with no `AGY_ERROR:` line (MEASURED against agy 1.5.3: exit 1), so it gets no `retryable`.
 - When the line's canonical status is `RESOURCE_EXHAUSTED`, the job is reported as `quota_exhausted`, even if the message wording is not recognized and even when agy's `finished_reason` names its own print timeout. The canonical status is the status word that heads the line's `short_error` as `STATUS (code N):`, or else its own `status` key. This follows agy's status naming and has not been checked against a captured quota error.
 
-agy's raw `short_error` text carries the cloud project and region, so it is not copied into these fields. `error` falls back to the stderr tail on a non-zero exit whose payload gave no message, and a `spawn_failed` error ends with that tail when there is one. In that tail:
+agy's raw `short_error` text carries the cloud project and region, so it is not copied into these fields. `error` falls back to the stderr tail on a non-zero exit whose payload gave no message, and a `spawn_failed` error ends with the same tail, where agy-mcp records why agy did not start. In that tail:
 
 - each line that starts with `AGY_ERROR:` is reduced to the status word that heads its `short_error`, for example `AGY_ERROR: NOT_FOUND (code 404)`, or left out when there is none or it cannot be read
 - any sign-in OAuth URL line following agy's `Authentication required. Please visit the URL to log in:` prompt is omitted

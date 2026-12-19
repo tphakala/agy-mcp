@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -50,19 +49,6 @@ func writeMetaWin(t *testing.T, dir, agyCmd string, timeout time.Duration) {
 	if err := os.WriteFile(jobstore.MetaPath(dir), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func readExit(t *testing.T, dir string) int {
-	t.Helper()
-	b, err := os.ReadFile(jobstore.ExitCodePath(dir))
-	if err != nil {
-		t.Fatalf("read exit_code: %v", err)
-	}
-	code, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		t.Fatalf("parse exit_code %q: %v", b, err)
-	}
-	return code
 }
 
 // TestRunCapturesOutputAndExit: a fake agy that emits a stream-json event stream

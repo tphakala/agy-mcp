@@ -1528,7 +1528,7 @@ func terminalCases() []terminalCase {
 		}, {
 			name:      "a spawn failure has nothing to carry",
 			code:      jobstore.ExitSpawnFail,
-			wantState: StateFailed, wantErrSub: "could not exec the agy binary", wantReason: ReasonSpawnFailed,
+			wantState: StateFailed, wantErrSub: "could not start agy", wantReason: ReasonSpawnFailed,
 		}, {
 			name: "a crash carries the stream and the stderr tail",
 			code: 1, out: "partial", errFile: "panic: boom",
@@ -1634,7 +1634,7 @@ func terminalCases() []terminalCase {
 		}, {
 			name: "a spawn failure reduces an AGY_ERROR line in the stderr it appends",
 			code: jobstore.ExitSpawnFail, errFile: measuredAgyErrorStderr,
-			wantState: StateFailed, wantErrSub: "; stderr: error: " + measuredAgyErrorLine1 + "\n" + wireAgyErrorPrefix + "NOT_FOUND (code 404)", wantReason: ReasonSpawnFailed,
+			wantState: StateFailed, wantErrSub: "could not start agy: error: " + measuredAgyErrorLine1 + "\n" + wireAgyErrorPrefix + "NOT_FOUND (code 404)", wantReason: ReasonSpawnFailed,
 		}, {
 			// Synthetic wording. The status UNAVAILABLE does not promote in
 			// applyAgyError, so the quota_exhausted reason can only come from
@@ -2675,7 +2675,7 @@ func TestStatusSpawnFailNamesUnreadableStderr(t *testing.T) {
 	}
 	// The spawn-failure explanation must survive alongside it, so the added clause
 	// supplements the message rather than replacing it.
-	if !strings.Contains(st.Error, "could not exec the agy binary") {
+	if !strings.Contains(st.Error, "could not start agy") {
 		t.Fatalf("error = %q, want the spawn-failure explanation kept", st.Error)
 	}
 }

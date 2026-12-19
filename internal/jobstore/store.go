@@ -73,7 +73,7 @@ const (
 
 	MetaFile     = "meta.json"     // job metadata (atomic rewrite)
 	OutFile      = "out"           // response text, appended as agy streams it
-	ErrFile      = "err"           // captured agy stderr
+	ErrFile      = "err"           // captured agy stderr, or why agy could not be started
 	ExitCodeFile = "exit_code"     // completion sentinel
 	CancelFile   = "cancel"        // manager -> supervisor cancel request sentinel
 	ProgressFile = "progress.json" // latest stream position (atomic rewrite)
