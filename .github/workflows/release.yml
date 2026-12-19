@@ -27,7 +27,8 @@ jobs:
         run: go test ./... -race
       # SHA-pinned: this job holds contents: write, so a moving tag on a third-party
       # action is a supply-chain risk. Dependabot updates the SHA pin.
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+      - id: goreleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: '~> v2'
           args: release --clean
@@ -36,8 +37,25 @@ jobs:
           # Scoped write deploy key for tphakala/homebrew-tap; GoReleaser's brews
           # step pushes the regenerated formula over SSH with it (no PAT needed).
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
-      # One build provenance attestation per archive named in GoReleaser's
-      # checksums file; verify a download with `gh attestation verify`.
+      # GoReleaser pushes the Homebrew formula after it publishes the release, so it can
+      # fail with the archives already public. Attest them anyway, but only when this
+      # run built them: a re-run can build others, with a newer Go patch for example.
+      - name: Check that the published archives are from this build
+        id: published
+        if: ${{ !cancelled() && steps.goreleaser.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The released tag: GITHUB_REF_NAME is a branch on some dispatched runs.
+          tag="$(jq -er .tag dist/metadata.json)"
+          # This endpoint finds published releases only; the download would take a draft too.
+          gh api "repos/$GH_REPO/releases/tags/$tag" --silent
+          gh release download "$tag" --pattern checksums.txt --dir "$RUNNER_TEMP/published"
+          diff "$RUNNER_TEMP/published/checksums.txt" dist/checksums.txt
+      # Attests every archive in GoReleaser's checksums file; verify a download with
+      # `gh attestation verify`.
       - uses: actions/attest-build-provenance@v4
+        if: ${{ !cancelled() && steps.published.outcome == 'success' }}
         with:
           subject-checksums: ./dist/checksums.txt

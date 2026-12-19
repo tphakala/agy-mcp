@@ -13,8 +13,25 @@ builds:
       - arm64
     flags:
       - -trimpath
+    # Two builds of one commit must give the same archives, so that a re-run of the
+    # release job can attest what an earlier run published (see release.yml). Hence
+    # commit times on files, and no GoReleaser default ldflags: they carry a build
+    # date, and nothing reads the variables they set.
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
 archives:
   - formats: [tar.gz]
+    builds_info:
+      owner: root
+      group: root
+    files:
+      - src: "{LICENSE,README.md}"
+        info:
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
     format_overrides:
       - goos: windows
         formats: [zip]
