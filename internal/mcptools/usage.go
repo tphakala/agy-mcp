@@ -111,8 +111,14 @@ func quotaFor(mgr *manager.Manager) *quotaSummaryOutput {
 	return toQuotaSummary(snap, mgr.QuotaLevels(snap))
 }
 
+// usageSource is the part of manager.Manager that agy_usage needs.
+type usageSource interface {
+	Usage(ctx context.Context, maxAge time.Duration) (manager.QuotaSnapshot, error)
+	QuotaLevels(snap manager.QuotaSnapshot) []manager.GroupQuota
+}
+
 // registerUsage adds the agy_usage tool.
-func registerUsage(s *mcp.Server, mgr *manager.Manager) {
+func registerUsage(s *mcp.Server, src usageSource) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        toolAgyUsage,
 		Title:       "Check agy quota",
@@ -132,10 +138,10 @@ func registerUsage(s *mcp.Server, mgr *manager.Manager) {
 			}
 			maxAge = d
 		}
-		snap, err := mgr.Usage(ctx, maxAge)
+		snap, err := src.Usage(ctx, maxAge)
 		if err != nil {
 			return nil, quotaOutput{}, err
 		}
-		return nil, toQuotaOutput(snap, mgr.QuotaLevels(snap)), nil
+		return nil, toQuotaOutput(snap, src.QuotaLevels(snap)), nil
 	})
 }
