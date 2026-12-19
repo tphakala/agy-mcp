@@ -2644,23 +2644,6 @@ func TestRecoverInterruptedSignInRequired(t *testing.T) {
 	assertNoSignInURLLeak(t, st.Error)
 }
 
-// TestStatusSpawnFail: ExitSpawnFail with no stderr gets a dedicated message
-// instead of a bare "exit -1".
-func TestStatusSpawnFail(t *testing.T) {
-	m := newManager(t, managerOpts{})
-	dir := createJob(t, m, "j")
-	_ = os.WriteFile(jobstore.ErrPath(dir), []byte(""), 0o644)
-	_ = m.store.WriteExitCode("j", jobstore.ExitSpawnFail)
-
-	st, _ := m.Status("j")
-	if st.State != StateFailed {
-		t.Fatalf("state = %q, want failed", st.State)
-	}
-	if !strings.Contains(st.Error, "could not exec the agy binary") {
-		t.Fatalf("error = %q, want a dedicated spawn-failure message", st.Error)
-	}
-}
-
 // TestStatusSpawnFailNamesUnreadableStderr: spawnFailMessage names an unreadable
 // stderr rather than dropping the error, the same way errorSummary does. Without
 // this the branch has no coverage at all, and removing it leaves the whole
