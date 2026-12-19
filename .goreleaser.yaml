@@ -22,9 +22,15 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
 archives:
   - formats: [tar.gz]
+    builds_info:
+      owner: root
+      group: root
     files:
       - src: "{LICENSE,README.md}"
         info:
+          owner: root
+          group: root
+          mode: 0644
           mtime: "{{ .CommitDate }}"
     format_overrides:
       - goos: windows
