@@ -245,8 +245,11 @@ func startError(err error, cwd string) error {
 // failStart records why agy could not be started and returns err. The reason goes
 // to the err file first and the sentinel last. The manager reports the reason
 // (spawnFailMessage) and discards this process's own stderr, so nothing else keeps it.
-func failStart(jobDir string, errF io.Writer, err error) error {
+// errF is closed in between: a start can fail because the process is out of file
+// descriptors, and writing the sentinel needs one.
+func failStart(jobDir string, errF io.WriteCloser, err error) error {
 	_, _ = fmt.Fprintln(errF, err)
+	_ = errF.Close()
 	_ = jobstore.WriteExitCodeDir(jobDir, jobstore.ExitSpawnFail)
 	return err
 }

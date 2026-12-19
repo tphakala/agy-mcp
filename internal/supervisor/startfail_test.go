@@ -82,30 +82,42 @@ func TestRunRecordsWhyAgyDidNotStart(t *testing.T) {
 	}
 }
 
-// sentinelChecker is an err file that fails the test when it is written after the
-// exit-code sentinel.
+// sentinelChecker is an err file that fails the test when it is written or closed
+// after the exit-code sentinel.
 type sentinelChecker struct {
-	t      *testing.T
-	jobDir string
-	writes int
+	t              *testing.T
+	jobDir         string
+	writes, closes int
+}
+
+func (c *sentinelChecker) wantNoSentinel(op string) {
+	c.t.Helper()
+	if _, err := os.Stat(jobstore.ExitCodePath(c.jobDir)); !errors.Is(err, fs.ErrNotExist) {
+		c.t.Errorf("stat exit_code at %s = %v, want it missing", op, err)
+	}
 }
 
 func (c *sentinelChecker) Write(p []byte) (int, error) {
 	c.writes++
-	if _, err := os.Stat(jobstore.ExitCodePath(c.jobDir)); !errors.Is(err, fs.ErrNotExist) {
-		c.t.Errorf("stat exit_code while the reason is written = %v, want it missing", err)
-	}
+	c.wantNoSentinel("write")
 	return len(p), nil
 }
 
+func (c *sentinelChecker) Close() error {
+	c.closes++
+	c.wantNoSentinel("close")
+	return nil
+}
+
 // The manager takes the sentinel as the end of the job, so a reason written after
-// it can be missed.
+// it can be missed. The err file is closed first too, because a process out of file
+// descriptors could not write the sentinel otherwise.
 func TestFailStartWritesTheReasonBeforeTheSentinel(t *testing.T) {
 	jobDir := t.TempDir()
 	errF := &sentinelChecker{t: t, jobDir: jobDir}
 	_ = failStart(jobDir, errF, errors.New("boom"))
-	if errF.writes == 0 {
-		t.Error("failStart wrote no reason")
+	if errF.writes == 0 || errF.closes == 0 {
+		t.Errorf("err file writes = %d, closes = %d, want both before the sentinel", errF.writes, errF.closes)
 	}
 	if got := readExit(t, jobDir); got != jobstore.ExitSpawnFail {
 		t.Errorf("exit_code = %d, want %d", got, jobstore.ExitSpawnFail)
