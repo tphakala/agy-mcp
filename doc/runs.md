@@ -27,6 +27,27 @@ If agy-mcp's own hard kill lands before agy gets there, the run is reported with
 
 A command that agy runs as a daemon task is not waited on: agy terminates it when the run ends, printing only `terminating N daemon task(s) on exit` (changelog, 1.2.9; MEASURED against agy 1.5.3: exit 0 with a `SUCCESS` payload). agy-mcp reports such a run as `done`, since agy cut no wait short, so the same foreground advice applies.
 
+### Keep commands from waiting for input
+
+Nobody can answer a prompt that a command shows during a run. agy gives its shell commands a terminal as standard input (MEASURED against agy 1.6.1), so a tool that asks only when it has a terminal does ask, and the run then waits as described above.
+
+Many tools skip their prompts when `CI` is set. agy's shell commands inherit the environment agy-mcp passes on (MEASURED against agy 1.6.1), so setting it once in the MCP server's own environment covers every run:
+
+```json
+{
+  "mcpServers": {
+    "agy": {
+      "command": "agy-mcp",
+      "env": { "CI": "1" }
+    }
+  }
+}
+```
+
+With npm 11.20.0, `npm exec` of a package that is not installed stops at `Ok to proceed? (y)` in a terminal, and with `CI=1` it installs the package and goes on. `npm_config_yes=true` does the same for npm alone.
+
+agy-mcp does not set `CI` itself, because tools change more than their prompts under it: some refuse to update a lockfile or turn warnings into errors, for example. To avoid that, leave it unset and name the non-interactive flag in the prompt (`npx --yes`, `apt-get -y`), and give a run that may start such a command a short `timeout`.
+
 ### Keep the work in the parent run
 
 A run should likewise avoid spawning an internal subagent to do the real work and then waiting for it. The subagent's output is not streamed on the parent run's stdout, so agy can finish and report a `SUCCESS` payload whose response is only the parent's progress narration ("waiting for the reviewer subagent to complete") while the actual result is lost.

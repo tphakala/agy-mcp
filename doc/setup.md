@@ -66,6 +66,8 @@ Settings come from the server's environment.
 
 None of these variables reach agy. agy-mcp removes every variable whose name starts with `AGY_MCP_` (in any letter case on Windows) from the environment of each agy process it starts, so a hook, MCP server or wrapper that agy starts does not inherit them from agy-mcp. If such a program needs one, set it where that program is configured.
 
+Every other variable in the server's environment does reach agy and the commands it runs. Setting `CI=1` there keeps many tools from stopping at a prompt, see [Keep commands from waiting for input](runs.md#keep-commands-from-waiting-for-input).
+
 ### State directory
 
 On POSIX systems the state directory and its `jobs/` and `locks/` subdirectories must be owned by the user running agy-mcp and not writable by group or others. `jobs/` and `locks/` must not be symbolic links; the state directory itself may be one, and its target is checked. On every platform, a regular file where one of the three directories belongs also fails the check. agy-mcp creates all three with mode 0700 when the server starts, so a default install passes.
