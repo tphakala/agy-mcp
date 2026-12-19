@@ -87,10 +87,10 @@ func TestSupervisorRunsAgyInMetaCwd(t *testing.T) {
 	}
 }
 
-// TestSupervisorSpawnFailureWrites127: when agy cannot be exec'd, the supervisor
-// writes the spawn-failure sentinel and returns the exec error, so Status can
-// report "agy did not start" rather than a bare interruption.
-func TestSupervisorSpawnFailureWrites127(t *testing.T) {
+// TestSupervisorSpawnFailureWritesSentinel: when agy cannot be exec'd, the
+// supervisor writes the spawn-failure sentinel and returns the exec error, so
+// Status can report "agy did not start" rather than a bare interruption.
+func TestSupervisorSpawnFailureWritesSentinel(t *testing.T) {
 	dir := t.TempDir()
 	writeMeta(t, dir, jobstore.Meta{
 		ID: "j", AgyPath: filepath.Join(dir, "nonexistent-agy"), Args: []string{"-p", "x"},

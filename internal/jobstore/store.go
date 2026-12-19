@@ -53,10 +53,12 @@ type Meta struct {
 // Exit-code sentinels the supervisor writes to the exit_code file and the
 // manager interprets when deriving status. The 128+signal values follow the
 // shell convention; 124 follows GNU timeout's convention for a timed-out
-// command.
+// command. ExitSpawnFail is negative so that it can never equal a code agy itself
+// exited with: a process has no negative exit code, and the supervisor replaces
+// the negative one Go reports for a signal death before writing the sentinel.
 const (
 	ExitTimeout   = 124 // hard timeout fired; the agy process group was terminated
-	ExitSpawnFail = 127 // the supervisor could not start agy
+	ExitSpawnFail = -1  // the supervisor could not start agy
 	ExitSIGINT    = 130 // agy exited via SIGINT (128+2); treated as a cancel
 	ExitSIGTERM   = 143 // agy terminated by SIGTERM (128+15); cancel or timeout kill
 )

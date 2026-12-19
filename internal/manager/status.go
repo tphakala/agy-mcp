@@ -93,7 +93,7 @@ const (
 const (
 	ReasonQuotaExhausted = "quota_exhausted" // agy hit a provider quota, rate-limit or AI credits wall; transient unless Status.Retryable is false
 	ReasonTimeout        = "timeout"         // the run outlived its timeout: agy-mcp killed it, or agy's own --print-timeout cut the turn short
-	ReasonSpawnFailed    = "spawn_failed"    // the agy binary could not be started, or agy itself exited 127 (one exit sentinel covers both)
+	ReasonSpawnFailed    = "spawn_failed"    // the agy binary could not be started
 	ReasonAgyError       = "agy_error"       // agy itself reported an error, exited non-zero, refused tool actions under its permission policy, or returned an indeterminate result
 	ReasonInterrupted    = "interrupted"     // the job process vanished without writing a result
 	// ReasonBackgroundAborted: agy ended the run itself (a clean exit, with a
@@ -390,9 +390,8 @@ func (m *Manager) statusFromExitCode(dir string, meta jobstore.Meta, st Status, 
 		st.Error = "job exceeded its timeout and was terminated"
 		st.FailureReason = ReasonTimeout
 	case jobstore.ExitSpawnFail:
-		// 127 is written both when the supervisor could not exec agy and when agy
-		// itself exits 127, so name both causes rather than asserting one, and keep
-		// any stderr (a true spawn failure has none; a genuine agy 127 does).
+		// Only the supervisor writes this sentinel. agy's own exit 127 is a non-zero
+		// exit like any other and takes the default branch.
 		st.State = StateFailed
 		st.Error = spawnFailMessage(dir)
 		st.FailureReason = ReasonSpawnFailed
@@ -418,10 +417,9 @@ func (m *Manager) statusFromExitCode(dir string, meta jobstore.Meta, st Status, 
 		}
 	}
 	// Every non-zero exit is a run cut short: a cancel, a timeout, a crash, an
-	// OOM kill, agy exiting 1, and a 127 that is a real agy exit rather than a
-	// failed exec. Whatever text they produced is the only answer they will ever
-	// have, so they all carry it rather than giving a timed-out run its partial
-	// answer and a crashed or 127'd one nothing.
+	// OOM kill, or agy exiting non-zero. Whatever text they produced is the only
+	// answer they will ever have, so they all carry it rather than giving a
+	// timed-out run its partial answer and a crashed one nothing.
 	st = carryText(dir, st, hasResult, res, argsSelectJSONSchema(meta.Args))
 	// In a near tie on a timeout, agy's own --print-timeout can fire first and
 	// write a SUCCESS payload for the unfinished turn before the hard kill lands.
@@ -1897,12 +1895,11 @@ func errorSummary(dir string, code int) (msg, classifyMsg string) {
 	return prefix + shown, prefix + classify
 }
 
-// spawnFailMessage explains a 127 exit. The supervisor writes 127 both when it
-// could not exec agy (the intended meaning) and when agy itself exits 127, so it
-// names both causes and appends the stderr tail, with sign-in OAuth URL lines
-// omitted and AGY_ERROR lines reduced as errorSummary does, instead of masking it.
+// spawnFailMessage explains a job whose agy the supervisor could not start. The
+// captured stderr is normally empty then; anything it does hold is appended, with
+// sign-in OAuth URL lines omitted and AGY_ERROR lines reduced as errorSummary does.
 func spawnFailMessage(dir string) string {
-	msg := "agy exited 127: the supervisor could not exec the agy binary (check the configured agy path), or agy itself exited 127"
+	msg := "the supervisor could not exec the agy binary (check the configured agy path)"
 	shown, _, err := readStderrCopy(dir)
 	switch {
 	case err != nil:
