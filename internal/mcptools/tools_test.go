@@ -761,9 +761,8 @@ func TestQuotaFieldOmittedWhenNil(t *testing.T) {
 
 // TestServerInstructionsKeepSafetyAndNotesInView: some clients keep only the
 // start of a server's instructions. An earlier Claude Code cut them at 2048
-// characters (MEASURED); 2.1.353 delivered this text whole. The safety paragraph
-// and every note must end inside that window, so everything before the tool guide
-// has to fit.
+// characters (MEASURED); 2.1.353 delivered this text whole. Everything before
+// the tool guide, the safety paragraph and the notes, must fit in that window.
 func TestServerInstructionsKeepSafetyAndNotesInView(t *testing.T) {
 	t.Parallel()
 	const clientLimit = 2048
