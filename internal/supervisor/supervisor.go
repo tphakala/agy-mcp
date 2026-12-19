@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -224,12 +223,7 @@ func startError(err error, cwd string) error {
 	if cwd == "" {
 		return err
 	}
-	probe := cwd
-	if runtime.GOOS != "windows" {
-		// Looking up "." inside cwd needs search permission on it, as the chdir does.
-		probe += "/."
-	}
-	fi, statErr := os.Stat(probe)
+	fi, statErr := os.Stat(cwd + cwdProbeSuffix)
 	if statErr == nil {
 		if fi.IsDir() {
 			return err

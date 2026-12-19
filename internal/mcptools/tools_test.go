@@ -578,6 +578,29 @@ func TestStatusOutputRecoverySignIn(t *testing.T) {
 	})
 }
 
+// TestStatusOutputRecoverySpawnFailed: a continuation whose agy could not be
+// started fails the same way when it is sent again, so the note says to fix the
+// cause before it names the continuation (issue #299).
+func TestStatusOutputRecoverySpawnFailed(t *testing.T) {
+	t.Parallel()
+	st := manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonSpawnFailed, ConversationID: "c1"}
+	got := toStatusOutput(st).Recovery
+	fix := strings.Index(got, "Fix the cause named in error")
+	resume := strings.Index(got, "with this conversation_id")
+	if fix < 0 || resume < fix {
+		t.Errorf("Recovery = %q, want fixing the cause first, then continuing the conversation", got)
+	}
+	// agy never received the prompt, so a bare "continue" would drop the task.
+	if !strings.Contains(got, "send the prompt again") || strings.Contains(got, "continue the thread") {
+		t.Errorf("Recovery = %q, want it to say the prompt must be sent again", got)
+	}
+
+	st.ConversationID = ""
+	if got := toStatusOutput(st).Recovery; got != "" {
+		t.Errorf("Recovery = %q, want none without a conversation to continue", got)
+	}
+}
+
 // TestStatusOutputRecoveryUnknownConversation: a run that asked for a conversation
 // agy does not have (issue #285) is told to start fresh, not to continue the id
 // that just failed, whatever else the status reports. Like every note, it is

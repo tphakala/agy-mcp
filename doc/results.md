@@ -76,6 +76,7 @@ When a `failed` or `cancelled` run produced no text at all but still named a con
 | Refused tool actions (`denied_actions`) | None. `error` names the refused actions and advises adjusting the prompt or permission policy. |
 | `quota_exhausted` | Wait for the reset and then retry, reusing `conversation_id` when one was named. Given even without a conversation. |
 | agy is not signed in, or its sign-in expired | A person must [sign agy in](setup.md#sign-in) on the host running agy-mcp. Given even without a conversation; `failure_reason` stays `agy_error`. |
+| `spawn_failed` | Fix the cause named in `error` first, then send the prompt again in a fresh run with `conversation_id`, since agy never received it. |
 | agy [does not have the conversation](runs.md#when-agy-does-not-have-the-conversation) | Start a fresh run with neither `conversation_id` nor `continue_latest`, and restate the context. Given once agy has reported it, whatever the `failure_reason`, also for a cancelled run. |
 
 When `retryable` is `false`, the note instead says to fix the cause rather than continue the conversation, except that:
