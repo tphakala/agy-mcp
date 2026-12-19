@@ -590,6 +590,10 @@ func TestStatusOutputRecoverySpawnFailed(t *testing.T) {
 	if fix < 0 || resume < fix {
 		t.Errorf("Recovery = %q, want fixing the cause first, then continuing the conversation", got)
 	}
+	// agy never received the prompt, so a bare "continue" would drop the task.
+	if !strings.Contains(got, "send the prompt again") || strings.Contains(got, "continue the thread") {
+		t.Errorf("Recovery = %q, want it to say the prompt must be sent again", got)
+	}
 
 	st.ConversationID = ""
 	if got := toStatusOutput(st).Recovery; got != "" {
