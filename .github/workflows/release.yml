@@ -49,6 +49,8 @@ jobs:
         run: |
           # The released tag: GITHUB_REF_NAME is a branch on some dispatched runs.
           tag="$(jq -er .tag dist/metadata.json)"
+          # This endpoint finds published releases only; the download would take a draft too.
+          gh api "repos/$GH_REPO/releases/tags/$tag" --silent
           gh release download "$tag" --pattern checksums.txt --dir "$RUNNER_TEMP/published"
           diff "$RUNNER_TEMP/published/checksums.txt" dist/checksums.txt
       # Attests every archive in GoReleaser's checksums file; verify a download with
