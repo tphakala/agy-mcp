@@ -16,14 +16,6 @@ import (
 	"github.com/tphakala/agy-mcp/v2/internal/testutil"
 )
 
-func writeMeta(t *testing.T, dir string, m jobstore.Meta) {
-	t.Helper()
-	b, _ := json.MarshalIndent(m, "", "  ")
-	if err := os.WriteFile(filepath.Join(dir, "meta.json"), b, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestResolveExitCode(t *testing.T) {
 	cases := []struct {
 		name       string
