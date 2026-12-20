@@ -24,9 +24,9 @@ type runInput struct {
 	Prompt         string   `json:"prompt" jsonschema:"the complete task for the delegated agent: what to do, the context needed to do it, and the output wanted back; the agent cannot see this conversation, so the prompt must stand alone. It is sent to agy literally, so a leading slash-command or skill name (a prompt starting with /) is treated as text, not expanded"`
 	Model          string   `json:"model,omitempty" jsonschema:"agy model id, e.g. gemini-3.1-pro-high; omit to use the server's default model, or agy's own default when the server sets none. Call list_models for the accepted values and pass one from its models field, not a display label from model_details, because agy rejects a display label whenever effort is also set. Not every id accepts every effort either, and some accept none, so omit effort unless you need a specific one"`
 	Effort         string   `json:"effort,omitempty" jsonschema:"reasoning effort for this run (agy --effort): low, medium, high or xhigh. xhigh needs a model that offers it, such as gemini-4-hydrogen (agy 1.5.8 and later, per agy's changelog). Omit to use agy's default"`
-	Mode           string   `json:"mode,omitempty" jsonschema:"agy agent execution mode for this run (agy --mode). The only accepted value is accept-edits; plan is refused with an error, because agy ignores --mode plan when slash command expansion is disabled and agy-mcp disables it on every run so prompts stay literal. Every run skips agy's permission prompts; under that, in a measured run on agy 1.4.8, accept-edits behaved the same as passing no mode. Omit to use agy's default mode, which from agy 1.5.7 is Auto wherever Auto mode is available (agy's changelog)"`
+	Mode           string   `json:"mode,omitempty" jsonschema:"agy agent execution mode for this run (agy --mode). The only accepted value is accept-edits; plan is refused with an error, because agy ignores --mode plan when slash command expansion is disabled and agy-mcp disables it on every run so prompts stay literal. Every run skips agy's permission prompts; under that, in a measured run on agy 1.4.8, accept-edits behaved the same as passing no mode. Omit to use agy's default mode, which from agy 1.5.7 is Auto wherever Auto mode is available, unless agy's settings save another (agy's changelog); with the prompts skipped, Auto did not sandbox the run's commands (measured on agy 1.6.1 on Linux)"`
 	Agent          string   `json:"agent,omitempty" jsonschema:"name of a specific agy agent to run for this session (agy --agent); omit to use agy's default agent; list_agents with the same cwd lists the accepted names, including the repository's project agents. On agy 1.3.4 and later an unknown name fails the run with failure_reason agy_error and an error listing the available agents; older agy runs its default agent instead (agy changelog 1.3.4)"`
-	Sandbox        bool     `json:"sandbox,omitempty" jsonschema:"run the agent with agy's sandbox (terminal restrictions) enabled (agy --sandbox); off by default. On a host where agy's terminal sandbox cannot run, it restricted nothing in a measured run on agy 1.5.16: commands still read ~/.config and reached the network, and agy printed no warning"`
+	Sandbox        bool     `json:"sandbox,omitempty" jsonschema:"run the agent's shell commands in agy's terminal sandbox (agy --sandbox); off by default. Not a security boundary. Measured on agy 1.6.1 on Linux: a sandboxed command could not read ~/.config but wrote outside cwd and reached the network, the agent could run a blocked command again outside the sandbox with nobody asked, and its file viewing tool read ~/.config directly. On a host where the sandbox cannot run, it restricted nothing and agy printed no warning (measured on agy 1.5.16 on Linux)"`
 	Dirs           []string `json:"dirs,omitempty" jsonschema:"extra directories to grant the agent beyond cwd (agy --add-dir), e.g. a spec or a sibling repo. The agent can read and write there exactly as under cwd, so this widens the blast radius; prefer absolute paths. Each entry is also an agy workspace, so its own rule files and hooks load regardless of project_rules. Refused with isolated"`
 	ProjectRules   *bool    `json:"project_rules,omitempty" jsonschema:"load the project's agy rule files (AGENTS.md, including one at the repository root when cwd is a subdirectory) by passing cwd to agy as a workspace (agy --add-dir). On by default. Setting false only omits that --add-dir: on agy versions that need the flag it keeps the repository's rules and hooks out, but agy 1.2.16 and 1.4.8 (measured) load cwd's rules and hooks regardless, so it does not isolate a run from a repository you do not trust. Listing cwd in dirs still makes it a workspace. To keep a repository's rules and hooks out, use isolated. Refused with isolated"`
 	Isolated       bool     `json:"isolated,omitempty" jsonschema:"run agy in a fresh, empty directory agy-mcp creates for this job, with no workspace (agy --add-dir), so no repository's agy rule files (AGENTS.md) or .agents/hooks.json hooks load. Name the repository's files by absolute path in the prompt, and pass json_schema inline or as an absolute path. MEASURED against agy 1.5.18 on macOS: in this shape a repository's rules and hooks did not load and reading its files by absolute path worked; other platforms and older agy were not measured. Refused together with cwd, dirs, project_rules, continue_latest or a relative json_schema path; conversation_id works (continuing from another directory was measured on agy 1.5.18). The repository's project agents are not available to agent. The directory is deleted with the job (24h by default), so a continuation starts in a new empty one. Refused when the server's state directory is inside a git work tree, because an empty directory inside a repository loads that repository's rules and hooks (measured on agy 1.5.18)"`
@@ -59,27 +59,29 @@ type runInput struct {
 //
 // agy 1.3.5 added a third mode, auto, which is deliberately not accepted. Every
 // run passes --dangerously-skip-permissions (buildAgyArgs), and auto is an
-// approval policy, so under that flag it either changes nothing for an agy-mcp
-// run or adds a reviewer agent's model calls; which one is NOT MEASURED. On an
-// agy older than 1.3.5 an unrecognized --mode value is only a warning (agy
-// 1.1.12 changelog; the warning and exit 0 MEASURED against agy 1.4.6 with an
-// unknown value), so accepting auto would run in the default mode and report a
-// normal run. From agy 1.5.7 a run with no --mode starts in Auto wherever Auto
-// mode is available (changelog), so on such a host that open question applies to
-// every agy-mcp run. MEASURED against agy 1.5.16 on a host where the terminal
-// sandbox cannot run: Auto is not available there, and each measured run
-// reported permission_mode always-proceed; see the 1.5.7 note in internal/agyver.
+// approval policy. From agy 1.5.7 a run with no --mode and no saved mode starts
+// in Auto wherever Auto mode is available (changelog). MEASURED against agy 1.6.1
+// on a Linux host where the terminal sandbox runs (issue #221): under that flag,
+// no --mode, --mode auto, and agentMode "auto" or "" (Default, per agy's
+// changelog) through --settings all gave permission_mode always-proceed and a
+// shell command outside the sandbox. Without the flag, no --mode and --mode auto
+// ran it sandboxed. So accepting auto would suggest a sandbox the run does not
+// get, and agy-mcp does not pin agentMode through --settings. Whether auto adds a
+// reviewer agent's model calls under the flag is NOT MEASURED. On an agy older
+// than 1.3.5 an unrecognized --mode value is only a warning (agy 1.1.12
+// changelog; the warning and exit 0 MEASURED against agy 1.4.6 with an unknown
+// value), so there accepting auto would run in the default mode and report a
+// normal run. See also the 1.5.7 note in internal/agyver.
 //
 // accept-edits is forwarded as given. MEASURED against agy 1.4.8 (issue #221):
 // under --dangerously-skip-permissions a run with it and a run without --mode
 // both wrote a file and ran a shell command, with no warning, so it made no
 // observable difference for that prompt. --mode also has no value that names the
 // default mode (MEASURED against agy 1.4.8: "default" and "agent" draw the
-// unrecognized-value warning), so agy-mcp cannot pin the default over a
-// user-level setting. Whether a user-level default of plan affects agy-mcp runs
-// is NOT MEASURED: the key agy persists it under was not found. If it goes
-// through the same gate as --mode plan, --disable-slash-commands disables it and
-// the run edits normally, the same outcome as the refused flag.
+// unrecognized-value warning), so agy-mcp cannot pin the default with --mode. It
+// does not need to for plan: with agentMode plan through --settings, a run still
+// wrote the file it was asked for (MEASURED against agy 1.6.1; a value saved in
+// settings.json was not tested).
 const (
 	agyModeAcceptEdits = "accept-edits"
 	agyModePlan        = "plan"

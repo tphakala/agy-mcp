@@ -202,9 +202,10 @@ import (
 //     permission_mode always-proceed with no --mode, with --mode accept-edits or
 //     auto, with --sandbox, and with --settings '{"toolPermission":"strict"}'.
 //     With no --mode, with accept-edits and with --sandbox, a shell command read
-//     a file under ~/.config and reached the network. Whether the Auto default
-//     sandboxes an agy-mcp run on a host where the sandbox can run is NOT
-//     MEASURED.
+//     a file under ~/.config and reached the network. MEASURED against agy 1.6.1
+//     on a Linux host where the sandbox can run (issue #221): under
+//     --dangerously-skip-permissions neither the Auto default nor --mode auto
+//     sandboxes the run's commands; see the mode comment in internal/mcptools.
 //   - 1.5.10 waits and retries when the model API asks for a retry delay of up
 //     to 4 minutes, where it used to stop the turn on a delay over 30 seconds,
 //     and stops at once on spend-cap, prepaid-balance and weekly quota errors.

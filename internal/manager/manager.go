@@ -133,7 +133,7 @@ type StartRequest struct {
 	Effort           string   // optional; --effort <low|medium|high|xhigh>, reasoning effort for the session
 	Mode             string   // optional; --mode <accept-edits>, agy's agent execution mode (mcptools refuses plan, issue #219)
 	Agent            string   // optional; --agent <name>, selects a specific agy agent
-	Sandbox          bool     // optional; --sandbox, runs agy with terminal restrictions
+	Sandbox          bool     // optional; --sandbox, runs shell commands in agy's terminal sandbox; not a security boundary, see doc/tools.md
 	Dirs             []string // repeated --add-dir
 	SkipProjectRules bool     // optional; omits the implicit --add-dir <Cwd>, which loads the project's rule files on agy that needs it (MEASURED: agy 1.2.16 and 1.4.8 load them without it); it does not isolate a run, Isolated does
 	Isolated         bool     // optional; run agy in a fresh empty directory inside the job dir with no --add-dir, so no repository's rule files or hooks load (see StartJob)
