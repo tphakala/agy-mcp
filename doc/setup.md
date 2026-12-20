@@ -34,7 +34,7 @@ agy-mcp builds and runs on Linux, macOS and Windows. Serving over stdio and HTTP
 
 ### agy's terminal sandbox on Linux
 
-[`sandbox: true`](tools.md#sandbox) needs agy's terminal sandbox, which cannot run while `kernel.apparmor_restrict_unprivileged_userns` is 1 and no AppArmor profile lets agy create user namespaces. Running `agy -p "hello" --mode auto` by hand prints a warning with the reason. Loading an AppArmor profile that grants `userns` to the agy binary made the sandbox run with that setting left at 1 (MEASURED against agy 1.6.1 on Ubuntu 26.04).
+[`sandbox: true`](tools.md#sandbox) needs agy's terminal sandbox, which AppArmor can keep from running. MEASURED against agy 1.6.1 on Ubuntu 26.04 with `kernel.apparmor_restrict_unprivileged_userns` set to 1: the sandbox did not run, an `agy -p` run with `--mode auto` warned that AppArmor restricts unprivileged user namespaces, and loading an AppArmor profile that grants `userns` to the agy binary made the sandbox run with that setting left at 1. The warning names the reason from agy 1.5.19 on (agy's changelog).
 
 ## Installing
 
