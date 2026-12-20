@@ -59,6 +59,15 @@ func TestStatusReportsStepProgress(t *testing.T) {
 			wantIndex: new(52),
 			wantStamp: t2,
 		},
+		{
+			// agy named the conversation and ended before its first step (issue #300).
+			name:      "terminal with a conversation and no step",
+			progress:  jobstore.Progress{ConversationID: "c", UpdatedAt: t1},
+			terminal:  true,
+			wantState: StateDone,
+			wantIndex: nil,
+			wantStamp: t1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

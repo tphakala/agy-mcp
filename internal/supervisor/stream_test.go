@@ -162,8 +162,10 @@ func TestConsumeStreamInterruptedKeepsPartial(t *testing.T) {
 	if oc.malformed != 1 {
 		t.Fatalf("malformed = %d, want 1 for the truncated tail", oc.malformed)
 	}
-	if p := readProgress(t, dir); p.ConversationID != "c-9" {
-		t.Fatalf("progress = %+v, want the conversation recorded before the cut", p)
+	// The init event is no step: the recovery advice reads a recorded step as "the
+	// conversation holds the prompt" (issue #300).
+	if p := readProgress(t, dir); p.ConversationID != "c-9" || p.StepIndex != 0 || p.StepType != "" {
+		t.Fatalf("progress = %+v, want the conversation and no step recorded before the cut", p)
 	}
 }
 

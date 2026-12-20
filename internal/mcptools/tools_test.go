@@ -497,8 +497,7 @@ func TestStatusOutputRecoveryHint(t *testing.T) {
 	}{
 		{"timeout kill, no text, has conversation", manager.Status{State: manager.StateFailed, ConversationID: "c1"}, true},
 		// A timeout, whether agy-mcp's hard kill or agy's own --print-timeout, gets
-		// the generic hint when it produced no text: continuing the thread is the
-		// recovery markPrintTimeout's doc promises.
+		// the generic hint when it produced no text, as markPrintTimeout's doc promises.
 		{"timeout reason, no text, has conversation", manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonTimeout, ConversationID: "c1"}, true},
 		{"cancel before any output", manager.Status{State: manager.StateCancelled, ConversationID: "c1"}, true},
 		{"failed but no conversation to continue", manager.Status{State: manager.StateFailed}, false},
@@ -557,8 +556,8 @@ func TestStatusOutputRecoverySignIn(t *testing.T) {
 	})
 	t.Run("with a conversation the sign-in advice still comes first", func(t *testing.T) {
 		t.Parallel()
-		got := toStatusOutput(signIn(func(s *manager.Status) { s.ConversationID = "c1" })).Recovery
-		if !strings.Contains(got, "not signed in") || !strings.Contains(got, "fresh agy_run with this conversation_id") {
+		got := toStatusOutput(signIn(func(s *manager.Status) { s.ConversationID, s.StepIndex = "c1", new(0) })).Recovery
+		if !strings.Contains(got, "not signed in") || !strings.HasSuffix(got, " Then start a fresh agy_run with this conversation_id to continue the thread.") {
 			t.Errorf("Recovery = %q, want sign-in advice then the conversation_id continuation", got)
 		}
 	})
@@ -811,7 +810,7 @@ func TestStatusOutputRecoveryNotRetryable(t *testing.T) {
 	no, yes := new(false), new(true)
 	const genericHint = "no result text was recovered. Start a fresh agy_run with this conversation_id to continue the thread without restating the task."
 	failed := func(r *bool, mut func(*manager.Status)) manager.Status {
-		st := manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonAgyError, ConversationID: "c1", Retryable: r}
+		st := manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonAgyError, ConversationID: "c1", StepIndex: new(0), Retryable: r}
 		if mut != nil {
 			mut(&st)
 		}
@@ -827,7 +826,8 @@ func TestStatusOutputRecoveryNotRetryable(t *testing.T) {
 
 	t.Run("generic note says fix the cause", func(t *testing.T) {
 		t.Parallel()
-		got := toStatusOutput(failed(no, nil)).Recovery
+		// No step: the fix-the-cause note must still win over the send-again one.
+		got := toStatusOutput(failed(no, func(s *manager.Status) { s.StepIndex = nil })).Recovery
 		if got == "" || strings.Contains(got, "conversation_id") || !strings.Contains(got, "not retryable") {
 			t.Errorf("Recovery = %q, want a not-retryable note without conversation_id", got)
 		}
@@ -852,7 +852,7 @@ func TestStatusOutputRecoveryNotRetryable(t *testing.T) {
 	})
 	t.Run("quota note keeps the reset advice, drops the conversation clause and names the verdict", func(t *testing.T) {
 		t.Parallel()
-		got := toStatusOutput(quota(no, nil)).Recovery
+		got := toStatusOutput(quota(no, func(s *manager.Status) { s.StepIndex = nil })).Recovery
 		if !strings.Contains(got, "wait for that reset") || !strings.Contains(got, "then retry the run") || strings.Contains(got, "conversation_id") {
 			t.Errorf("Recovery = %q, want the wait-for-reset and retry-the-run advice without conversation_id", got)
 		}
@@ -896,7 +896,7 @@ func TestStatusOutputRecoveryNotRetryable(t *testing.T) {
 	})
 	t.Run("a promoted quota job with no conversation gets the quota note", func(t *testing.T) {
 		t.Parallel()
-		got := toStatusOutput(quota(yes, func(s *manager.Status) { s.ConversationID = "" })).Recovery
+		got := toStatusOutput(quota(yes, func(s *manager.Status) { s.ConversationID, s.StepIndex = "", nil })).Recovery
 		if !strings.HasSuffix(got, "then retry the run.") {
 			t.Errorf("Recovery = %q, want a note ending %q", got, "then retry the run.")
 		}
@@ -922,4 +922,39 @@ func TestStatusOutputRecoveryNotRetryable(t *testing.T) {
 			}
 		}
 	})
+}
+
+// sendAgain is the advice for a run with no recorded step, written out so that a
+// reword of resendAdvice fails here.
+const sendAgain = "send the prompt again in a fresh agy_run with this conversation_id: no step was recorded for this run, so the conversation may not hold the prompt."
+
+// TestStatusOutputRecoveryNoStep: the notes ask for the prompt again when no step was
+// recorded, since the conversation may not hold it (issue #300).
+func TestStatusOutputRecoveryNoStep(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		st   manager.Status
+		want string
+	}{
+		"sign-in": {
+			st:   manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonAgyError, SignInRequired: true, ConversationID: "c1"},
+			want: "or unset the variable. Then " + sendAgain,
+		},
+		"quota": {
+			st:   manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonQuotaExhausted, ConversationID: "c1"},
+			want: "agy_usage reports reset times), then " + sendAgain,
+		},
+		"generic": {
+			st:   manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonAgyError, ConversationID: "c1"},
+			want: "no result text was recovered. To carry on, " + sendAgain,
+		},
+		"timeout, not retryable": {
+			st:   manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonTimeout, Retryable: new(false), ConversationID: "c1"},
+			want: "no result text was recovered. To carry on, " + sendAgain,
+		},
+	} {
+		if got := toStatusOutput(tt.st).Recovery; !strings.HasSuffix(got, tt.want) {
+			t.Errorf("%s: Recovery = %q, want it to end %q", name, got, tt.want)
+		}
+	}
 }

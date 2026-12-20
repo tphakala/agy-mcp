@@ -82,14 +82,16 @@ When a `failed` or `cancelled` run produced no text at all but still named a con
 When `retryable` is `false`, the note instead says to fix the cause rather than continue the conversation, except that:
 
 - a sign-in note and an unknown-conversation note keep their own advice
-- any other `timeout` keeps the note on continuing the conversation
+- any other `timeout` keeps the `conversation_id` advice
 - a `quota_exhausted` note keeps its wait-for-reset advice without `conversation_id`, and adds that the cause may need fixing first when `error` names no reset time
+
+When no step was recorded for the run (`step_index` is absent), the conversation may not hold the prompt. A note that would continue the conversation, the transient `quota_exhausted` and sign-in ones included, then says to send the prompt again with `conversation_id`. MEASURED against agy 1.6.1 on Linux: in every run measured, the conversation held the prompt exactly when agy had reported a step. Runs with an unrecognized model, an unknown agent, a refused `json_schema` or no sign-in, and runs stopped right after agy named the conversation, ended without one. A quota wall was not measured.
 
 ## agy's error verdict
 
 `retryable` and `error_id` come from the structured `AGY_ERROR:` line agy writes to stderr when it fails a request (MEASURED against agy 1.2.9, 1.3.1 and 1.5.3 for a model not available in the account's region: exit 3, `retryable: false`; [#183](https://github.com/tphakala/agy-mcp/issues/183)). They are present only on `failed` jobs whose stderr carried a well-formed line. Absent means agy gave no verdict, not that the failure is permanent.
 
-- An expired `--print-timeout` also carries `retryable: false` (MEASURED against agy 1.5.3: exit 3). It is reported as `failure_reason: timeout`, whose `recovery` still advises continuing the conversation, or as `background_aborted` when it cut a background-task wait short.
+- An expired `--print-timeout` also carries `retryable: false` (MEASURED against agy 1.5.3: exit 3). It is reported as `failure_reason: timeout`, whose `recovery` keeps the `conversation_id` advice, or as `background_aborted` when it cut a background-task wait short.
 - An unrecognized model name is a local error with no `AGY_ERROR:` line (MEASURED against agy 1.5.3: exit 1), so it gets no `retryable`.
 - When the line's canonical status is `RESOURCE_EXHAUSTED`, the job is reported as `quota_exhausted`, even if the message wording is not recognized and even when agy's `finished_reason` names its own print timeout. The canonical status is the status word that heads the line's `short_error` as `STATUS (code N):`, or else its own `status` key. This follows agy's status naming and has not been checked against a captured quota error.
 

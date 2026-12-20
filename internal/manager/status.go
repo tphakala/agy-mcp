@@ -162,8 +162,7 @@ type Status struct {
 	// carried non-empty denied_actions (issue #244). Set only alongside
 	// StateFailed and ReasonAgyError by markDeniedActions; it never changes the
 	// MCP wire schema directly. toStatusOutput uses it to withhold the generic
-	// "continue this conversation_id" recovery hint because Error already explains
-	// why the run stopped.
+	// recovery hint because Error already explains why the run stopped.
 	ActionDenied   bool
 	ConversationID string
 	// Model is the model id agy-mcp resolved for this run and persisted to meta:
@@ -225,7 +224,8 @@ type Status struct {
 	// read as StepType. It is nil until a step has been recorded (the supervisor's
 	// start marker and a conversation-id-only rewrite leave both index and type
 	// zero), so step 0 is distinct from "no step yet". A terminal job keeps the
-	// last value, as StepType does.
+	// last value, as StepType does; toStatusOutput reads nil there as no recorded
+	// step (issue #300).
 	StepIndex *int
 	// ProgressUpdatedAt is when the supervisor last rewrote progress.json: at
 	// start, when agy named the conversation, or when the step index or type
@@ -482,9 +482,8 @@ func applyCleanExitNotices(dir string, meta jobstore.Meta, done Status, res stre
 	// more actionable than agy_error because it tells the caller to move
 	// verification to the foreground. It is checked first so that, should both
 	// notices ever appear together, the caller gets that advice rather than the
-	// generic "continue this conversation" hint a timeout carries, since
-	// carrying on with the same task would launch the same background command
-	// again.
+	// generic recovery hint a timeout carries, since carrying on with the same
+	// task would launch the same background command again.
 	notices := readStderrNotices(dir)
 	if notices.backgroundAborted {
 		return markBackgroundAborted(done)
@@ -531,7 +530,7 @@ func applyCleanExitNotices(dir string, meta jobstore.Meta, done Status, res stre
 // what the agent launched) and flags it partial when there is any: with no text
 // there is nothing to qualify, and the failed state already says no verified
 // answer exists. It states in Error how to recover. The generic issue #151
-// "continue this conversation" hint is deliberately withheld for this reason, enforced in
+// recovery hint is deliberately withheld for this reason, enforced in
 // toStatusOutput so it holds even in the rare case where the narration was empty:
 // a blind re-run just launches the same background command and aborts the same
 // way, so the guidance is to keep verification in the foreground.
@@ -557,8 +556,8 @@ func markBackgroundAborted(st Status) Status {
 // see markFinishedPrintTimeout), so the run did not finish even when the payload
 // says SUCCESS. The
 // text it did produce is kept and flagged partial. When there is none and the
-// run named a conversation, the generic "continue this conversation_id" recovery
-// hint in toStatusOutput applies, as it does to a run agy-mcp killed itself.
+// run named a conversation, the generic recovery hint in toStatusOutput applies, as
+// it does to a run agy-mcp killed itself.
 // The pre-1.1.28 report of the same expiry is an ERROR payload instead and is
 // handled by markLegacyPrintTimeout.
 func markPrintTimeout(st Status) Status {
@@ -572,9 +571,9 @@ func markPrintTimeout(st Status) Status {
 // markDeniedActions reclassifies a clean-exit (or recovered) run whose payload
 // carried non-empty denied_actions (issue #244). Any text the run produced is
 // preserved and marked partial; when there is none, Partial stays false.
-// ActionDenied suppresses the generic continuation Recovery hint in
-// toStatusOutput because Error already names the refused actions and advises
-// adjusting the prompt or permission policy.
+// ActionDenied suppresses the generic recovery hint in toStatusOutput because
+// Error already names the refused actions and advises adjusting the prompt or
+// permission policy.
 func markDeniedActions(st Status, denied []streamjson.DeniedAction) Status {
 	st.State = StateFailed
 	st.FailureReason = ReasonAgyError
@@ -713,7 +712,7 @@ func markLegacyPrintTimeout(meta jobstore.Meta, st Status, res streamjson.Result
 // failed (the non-zero-exit default branch and applyResult's ERROR branch). Result and
 // Partial are left to carryText, which runs after this and decides the text;
 // Retryable stays as applyAgyError set it, and the tool layer keeps the
-// continue-the-conversation advice for a timeout despite it.
+// generic recovery advice for a timeout despite it.
 func markFinishedPrintTimeout(dir string, st Status, res streamjson.Result) Status {
 	if res.FinishedReason != streamjson.FinishedReasonPrintTimeout {
 		return st
