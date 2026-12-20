@@ -326,7 +326,8 @@ type usageOutput struct {
 // step (the runs measured are in doc/results.md, Recovery notes). A missing step can
 // also mean that agy-mcp did not see it (a lost progress.json, a job from an older
 // build), so the text claims no more than that none was recorded. num_turns and usage
-// cannot serve as the signal: agy reports them for the whole conversation.
+// cannot serve as the signal: agy counts the whole conversation in them (see
+// statusOutput.NumTurns for what was measured).
 const resendAdvice = "send the prompt again in a fresh agy_run with this conversation_id: " +
 	"no step was recorded for this run, so the conversation may not hold the prompt."
 
