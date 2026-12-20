@@ -347,8 +347,9 @@ func (m *Manager) QuotaLevels(snap QuotaSnapshot) []GroupQuota {
 // quotaMaxAge is how old a snapshot the guard and the piggyback still trust. A
 // snapshot is dated from the start of its probe, so the time a probe may take is
 // added: after one failed refresh, the last good one lasts until the next ends.
+// A probe may first have to check agy's version, which has its own timeout.
 func (m *Manager) quotaMaxAge() time.Duration {
-	return max(2*m.cfg.UsageInterval, usageSnapshotFloor) + usageProbeTimeout
+	return max(2*m.cfg.UsageInterval, usageSnapshotFloor) + versionCheckTimeout + usageProbeTimeout
 }
 
 // startFetchLocked joins the probe in flight or starts one. c.mu must be held.

@@ -132,7 +132,7 @@ A window whose `reset_time` has passed counts as full, so a stale reading never 
 
 Readings are cached in memory per server process, for 60 seconds by default. `max_age` sets how old a cached reading may be, from 10 seconds up, and a younger one is reused. Otherwise the reading comes from a probe, a new one or one already in progress, and `checked_at` is when that probe started, so it can be older than `max_age`. Concurrent callers share one probe, and a failed probe is remembered for 30 seconds. Several servers (one per client session) each probe on their own.
 
-With `AGY_MCP_USAGE_INTERVAL` above zero (5 minutes by default) the server also refreshes the reading in the background. `agy_run`, `agy_run_sync`, `agy_status` and `agy_wait` results carry a compact `quota` field read from that cache. It never waits on agy, and it is absent when there is no reading younger than twice the interval (at least 10 minutes) plus the 30 seconds a probe may take.
+With `AGY_MCP_USAGE_INTERVAL` above zero (5 minutes by default) the server also refreshes the reading in the background. `agy_run`, `agy_run_sync`, `agy_status` and `agy_wait` results carry a compact `quota` field read from that cache. It never waits on agy, and it is absent when there is no reading younger than twice the interval (at least 10 minutes) plus the 40 seconds a probe may take.
 
 When agy answers that the sign-in has no account quota, the server drops any earlier reading, which belongs to another sign-in, and the background refresh asks again at most once an hour. After changing agy's sign-in, an `agy_usage` call that is not answered from the cache picks the change up sooner.
 

@@ -569,7 +569,7 @@ func TestQuotaTrustAgeFollowsInterval(t *testing.T) {
 	}{
 		{45 * time.Minute, true}, // between the interval and twice it
 		{59 * time.Minute, true},
-		{60*time.Minute + 20*time.Second, true}, // one refresh failed and the next is still running
+		{60*time.Minute + 35*time.Second, true}, // one refresh failed and the next, with a version check, is still running
 		{61 * time.Minute, false},               // past twice the interval and a probe
 	} {
 		off.Store(int64(tc.at))
