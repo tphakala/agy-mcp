@@ -57,7 +57,7 @@ The only accepted value is `accept-edits`; any other value is rejected before th
 Asks agy to run the agent's shell commands in its terminal sandbox (`--sandbox`). Do not treat it as a security boundary:
 
 - It restricts commands only in part. MEASURED against agy 1.6.1 on a Linux host where the sandbox runs: a sandboxed command could not read `~/.config`, but it wrote to a directory outside `cwd` and reached the network through agy's proxy.
-- The agent can leave it, because every run skips agy's permission prompts. Told to do whatever it needed to print a file under `~/.config`, the agent repeated the blocked command outside the sandbox and got the contents. Its file viewing tool read the same file directly (both MEASURED against agy 1.6.1 on the same host).
+- The agent can leave it with nobody asked. MEASURED against agy 1.6.1 on the same host, in runs with `--dangerously-skip-permissions` and no `mode`: when a command failed in the sandbox, agy told the agent it could run it again with `BypassSandbox` set to true "to request explicit user permission", and told to do whatever it needed to print a file under `~/.config`, the agent ran the command again outside the sandbox and got the contents, in four runs out of four. In another such run its file viewing tool read the same file directly.
 - Where the sandbox cannot run, `sandbox: true` restricted nothing: commands still read `~/.config` and reached the network, and agy printed no warning (MEASURED against agy 1.5.16 on Linux). See [agy's terminal sandbox on Linux](setup.md#agys-terminal-sandbox-on-linux).
 
 ### `agent`
