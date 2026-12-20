@@ -32,6 +32,10 @@ agy-mcp builds and runs on Linux, macOS and Windows. Serving over stdio and HTTP
 - **Cancel and hard timeout are hard kills.** Linux sends agy `SIGTERM` and waits a 10s grace before `SIGKILL`. Windows has no equivalent signal for a detached process, so `TerminateJobObject` ends the whole process tree immediately with no flush window.
 - **Cancel is delivered via a sentinel file, not a signal.** The manager writes a `cancel` file into the job directory and the supervisor polls for it (a few hundred ms), since Windows cannot signal an arbitrary process. Liveness uses the process creation time (an absolute wall-clock value) to defend against PID recycling, which subsumes the Linux boot-id check across reboots.
 
+### agy's terminal sandbox on Linux
+
+[`sandbox: true`](tools.md#sandbox) needs agy's terminal sandbox, which cannot run while `kernel.apparmor_restrict_unprivileged_userns` is 1 and no AppArmor profile lets agy create user namespaces. Running `agy -p "hello" --mode auto` by hand prints a warning with the reason. Loading an AppArmor profile that grants `userns` to the agy binary made the sandbox run with that setting left at 1 (MEASURED against agy 1.6.1 on Ubuntu 26.04).
+
 ## Installing
 
 Homebrew installs the prebuilt release binary (macOS and Linux, amd64 and arm64) from [tphakala/homebrew-tap](https://github.com/tphakala/homebrew-tap). The formula is regenerated on every release, so `brew upgrade agy-mcp` tracks new versions as they ship.
