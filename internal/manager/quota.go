@@ -42,8 +42,8 @@ const (
 	// alters that answer, and an agy_usage call, which uses usageErrorBackoff, can ask
 	// sooner.
 	usageNoQuotaBackoff = time.Hour
-	// usageSnapshotFloor is the shortest max age of a snapshot the guard and the
-	// piggyback will use; see quotaMaxAge.
+	// usageSnapshotFloor is the shortest refresh window quotaMaxAge allows for,
+	// whatever the interval.
 	usageSnapshotFloor = 10 * time.Minute
 )
 
@@ -93,7 +93,7 @@ type QuotaGroup struct {
 // QuotaSnapshot is one reading of /usage. Levels are not stored: they depend on
 // the clock and the thresholds, so they are computed at read time.
 type QuotaSnapshot struct {
-	CheckedAt time.Time
+	CheckedAt time.Time // when the probe started, so quota spent while it ran may be missing
 	Groups    []QuotaGroup
 }
 
@@ -344,9 +344,12 @@ func (m *Manager) QuotaLevels(snap QuotaSnapshot) []GroupQuota {
 	return out
 }
 
-// quotaMaxAge is how old a snapshot the guard and the piggyback still trust.
+// quotaMaxAge is how old a snapshot the guard and the piggyback still trust. A
+// snapshot is dated from the start of its probe, so the time a probe may take is
+// added: after one failed refresh, the last good one lasts until the next ends.
+// A probe may first have to check agy's version, which has its own timeout.
 func (m *Manager) quotaMaxAge() time.Duration {
-	return max(2*m.cfg.UsageInterval, usageSnapshotFloor)
+	return max(2*m.cfg.UsageInterval, usageSnapshotFloor) + versionCheckTimeout + usageProbeTimeout
 }
 
 // startFetchLocked joins the probe in flight or starts one. c.mu must be held.
@@ -380,6 +383,7 @@ func (m *Manager) startRefreshLocked() *quotaFlight {
 // fetchQuota runs one probe on its own context, so a caller that gives up does
 // not abort the probe the others are waiting on, and records the outcome.
 func (m *Manager) fetchQuota(f *quotaFlight) {
+	asked := m.now()
 	raw, err := m.readUsage(context.Background())
 	var groups []QuotaGroup
 	if err == nil {
@@ -397,12 +401,11 @@ func (m *Manager) fetchQuota(f *quotaFlight) {
 	}
 	c := &m.quota
 	c.mu.Lock()
-	now := m.now()
 	if err == nil {
 		if c.lastErr != nil {
 			log.Printf("agy usage probe recovered")
 		}
-		c.snap = QuotaSnapshot{CheckedAt: now, Groups: groups}
+		c.snap = QuotaSnapshot{CheckedAt: asked, Groups: groups}
 		c.lastErr = nil
 		f.snap = c.snap
 	} else {
@@ -416,7 +419,7 @@ func (m *Manager) fetchQuota(f *quotaFlight) {
 			// An earlier reading belongs to a sign-in agy no longer uses (issue #245).
 			c.snap = QuotaSnapshot{}
 		}
-		c.lastErr, c.lastErrAt = err, now
+		c.lastErr, c.lastErrAt = err, m.now()
 		f.err = err
 	}
 	c.inflight = nil
@@ -433,9 +436,11 @@ func (m *Manager) awaitFlight(ctx context.Context, f *quotaFlight) (QuotaSnapsho
 	}
 }
 
-// Usage returns a quota snapshot no older than maxAge (60s when zero, floored at
-// 10s), probing agy when the cache cannot answer. Concurrent callers share one
-// probe, and a failed probe is remembered for 30s.
+// Usage returns the cached quota snapshot when it is younger than maxAge (60s when
+// zero, floored at 10s), and the result of a probe otherwise. Concurrent callers
+// share one probe, and a failed probe is remembered for 30s. A probe's snapshot is
+// dated from its start, so one that was slow or already in progress can be older
+// than maxAge.
 func (m *Manager) Usage(ctx context.Context, maxAge time.Duration) (QuotaSnapshot, error) {
 	if maxAge == 0 {
 		maxAge = usageDefaultMaxAge
