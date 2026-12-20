@@ -217,8 +217,9 @@ type Status struct {
 	// StepType names the last stream step agy reported, for progress reporting. It
 	// is a hint: empty until the first step arrives, stale by up to one poll, and held
 	// on a background command until that command ends (see readReportedWait).
-	// It is read from progress.json before the exit-code sentinel is consulted,
-	// so a terminal job keeps the last step it recorded rather than clearing it.
+	// A terminal job keeps the last step it recorded rather than clearing it:
+	// progress.json is read once the sentinel has been looked for, and the supervisor
+	// makes its last progress write before the sentinel.
 	StepType string
 	// StepIndex is agy's index for the last step it reported, from the same progress
 	// read as StepType. It is nil until a step has been recorded (the supervisor's
@@ -260,6 +261,19 @@ func (m *Manager) Status(id string) (Status, error) {
 		Model:          meta.Model,
 		AgyVersion:     meta.AgyVersion,
 	}
+	// Find out whether the run has ended before reading the progress file below. The
+	// supervisor makes its last progress write before the sentinel, so a read after a
+	// sentinel was found holds the last step; one made earlier could miss it, and the
+	// recovery note would ask for a prompt the conversation already holds (issue #300).
+	code, ended := m.store.ExitCode(id)
+	alive := !ended && m.processAlive(meta)
+	if !ended && !alive {
+		// The supervisor may have written the sentinel and exited between the two
+		// checks above; re-read once so a job that just finished normally is not
+		// misreported as interrupted.
+		code, ended = m.store.ExitCode(id)
+	}
+
 	// The progress file is what makes a running job's conversation id readable:
 	// the supervisor records it as soon as agy's init event names the
 	// conversation, which is well before the run produces an answer. meta wins
@@ -284,21 +298,13 @@ func (m *Manager) Status(id string) (Status, error) {
 		st.ProgressUpdatedAt = prog.UpdatedAt
 	}
 
-	if code, ok := m.store.ExitCode(id); ok {
+	if ended {
 		return m.statusFromExitCode(dir, meta, st, code), nil
 	}
-
-	// No sentinel: decide running vs interrupted.
-	if m.processAlive(meta) {
+	if alive {
 		st.State = StateRunning
 		st.ReportedWait = readReportedWait(dir, prog.StderrOffset)
 		return st, nil
-	}
-	// The supervisor may have written the sentinel and exited between the two
-	// checks above; re-read once so a job that just finished normally is not
-	// misreported as interrupted.
-	if code, ok := m.store.ExitCode(id); ok {
-		return m.statusFromExitCode(dir, meta, st, code), nil
 	}
 	// Process is gone without a sentinel. The job is terminal (no supervisor is
 	// left to write one), so freeze elapsed at the best available end time before

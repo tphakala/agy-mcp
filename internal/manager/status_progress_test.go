@@ -115,6 +115,64 @@ func TestStatusReportsStepProgress(t *testing.T) {
 	}
 }
 
+// lateStepStore finishes a run from inside Status: on ExitCode call number at it
+// records step 0 and then the exit code, in the supervisor's order, and answers from
+// the real store.
+type lateStepStore struct {
+	jobStore
+	finish func()
+	at     int
+	calls  int
+}
+
+func (s *lateStepStore) ExitCode(id string) (int, bool) {
+	s.calls++
+	if s.calls == s.at {
+		s.finish()
+	}
+	return s.jobStore.ExitCode(id)
+}
+
+// TestStatusKeepsStepRecordedBeforeSentinel: a run that records its first step and ends
+// while Status is looking at it still reports the step, whichever look at the sentinel
+// finds it. Without the step the recovery note asks for the prompt again (issue #300).
+func TestStatusKeepsStepRecordedBeforeSentinel(t *testing.T) {
+	for name, at := range map[string]int{"first look": 1, "second look": 2} {
+		t.Run(name, func(t *testing.T) {
+			m := newManager(t, managerOpts{})
+			// Dead supervisor from an earlier boot, so a first look that finds no
+			// sentinel is followed by a second.
+			dir, err := m.store.Create(jobstore.Meta{ID: "j", StartedAt: time.Now(), PID: 999999, BootID: "old-boot"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := jobstore.WriteProgressDir(dir, jobstore.Progress{ConversationID: "c"}); err != nil {
+				t.Fatal(err)
+			}
+			inner := m.store
+			m.store = &lateStepStore{jobStore: inner, at: at, finish: func() {
+				if err := jobstore.WriteProgressDir(dir, jobstore.Progress{ConversationID: "c", StepType: "user_input"}); err != nil {
+					t.Error(err)
+				}
+				if err := inner.WriteExitCode("j", 1); err != nil {
+					t.Error(err)
+				}
+			}}
+
+			st, err := m.Status("j")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.State != StateFailed || st.FailureReason != ReasonAgyError {
+				t.Fatalf("state = %q, reason = %q, want the run read from its exit code", st.State, st.FailureReason)
+			}
+			if st.StepIndex == nil || *st.StepIndex != 0 || st.StepType != "user_input" {
+				t.Errorf("StepIndex = %v, StepType = %q, want step 0 user_input", st.StepIndex, st.StepType)
+			}
+		})
+	}
+}
+
 // markSelfAlive makes the test process stand in for the job's live supervisor.
 func markSelfAlive(t *testing.T, meta *jobstore.Meta) {
 	t.Helper()
