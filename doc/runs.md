@@ -4,7 +4,7 @@ Every run is a job: agy-mcp starts a detached supervisor, which runs `agy -p --o
 
 ## A run can modify your files
 
-agy is launched with `--dangerously-skip-permissions`, so the agent can read *and write* anywhere under `cwd` and under every directory passed in `dirs`, without prompting. MEASURED against agy 1.6.1 on Linux, its shell commands also read `~/.config`, wrote outside `cwd` and reached the network, and [`sandbox: true`](tools.md#sandbox) stopped only some of that. For a review that must not touch the repository, say so explicitly in the prompt; this is a request to the agent, not a limit agy-mcp enforces.
+agy is launched with `--dangerously-skip-permissions`, so the agent can read *and write* anywhere under `cwd` and under every directory passed in `dirs`, without prompting. MEASURED against agy 1.6.1 on Linux, its shell commands also read `~/.config`, wrote outside `cwd` and reached the network. [`sandbox: true`](tools.md#sandbox) stopped only some of that, and only where agy's sandbox can run. For a review that must not touch the repository, say so explicitly in the prompt; this is a request to the agent, not a limit agy-mcp enforces.
 
 ## Writing a prompt that returns an answer
 
