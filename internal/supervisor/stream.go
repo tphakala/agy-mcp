@@ -115,8 +115,10 @@ func consumeStream(jobDir string, r io.Reader, out io.Writer, errF *os.File) str
 		if changed {
 			prog.UpdatedAt = time.Now().UTC()
 			prog.StderrOffset = sizeOf(errF)
-			// Best effort for the same reason: progress is a hint the manager treats
-			// as absent when unreadable, never a correctness gate.
+			// Best effort for the same reason: the manager carries on without what it
+			// cannot read here. A lost write can hide the conversation id or the step, and
+			// a recovery note asks for the prompt again when no step is recorded (issue
+			// #300).
 			_ = jobstore.WriteProgressDir(jobDir, prog)
 		}
 	}
