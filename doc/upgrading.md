@@ -1,5 +1,15 @@
 # Upgrading
 
+## From v2.13 and earlier v2 releases
+
+Restart the agy-mcp server after replacing the binary, so clients pick up the new tool descriptions. Running and finished jobs from the older version are still read.
+
+- **The state directory must be private (POSIX).** The server refuses to start, and no job is started, when the state directory or its `jobs/` or `locks/` is writable by group or others, has another owner, or when `jobs/` or `locks/` is a symbolic link. The default directory passes. If you set `AGY_MCP_STATE_DIR` to a directory you created yourself, run `agy-mcp doctor` to check it; the error names the fix, usually `chmod 700 <dir>`. See [State directory](setup.md#state-directory).
+- **agy no longer sees `AGY_MCP_*` variables.** Hooks, MCP servers and wrapper scripts that agy starts cannot read them. Every other variable is still passed on.
+- **An agy that starts and then exits 127 is reported as `agy_error`.** `spawn_failed` now means only that agy could not be started.
+- **`..` after a symbolic link in `cwd` is resolved as the OS does.** A path such as `link/..` now means the parent of the link's target.
+- **A server in stdio mode exits 0, not 1, on SIGINT or SIGTERM.**
+
 ## From v2.1 and earlier v2 releases
 
 `list_models` used to return each `agy models` row whole in `models`, as a tab-joined `id<TAB>label` string that agy does not accept as a model ([#135](https://github.com/tphakala/agy-mcp/issues/135)). It now returns the id alone and pairs each id with its display label in the new `model_details` field.
