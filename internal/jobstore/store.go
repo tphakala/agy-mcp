@@ -152,8 +152,9 @@ func WriteProgressDir(dir string, p Progress) error {
 }
 
 // ReadProgressDir reads a job's progress file. ok is false when the file is
-// absent or undecodable: progress is a hint, never a correctness gate, so a
-// caller treats a failed read as "nothing known yet" rather than an error.
+// absent or undecodable, and a caller treats that as "nothing known yet" rather than
+// an error. What callers decide from the file (whether a conversation is live, whether
+// a result is partial, which recovery note to give) is then decided without it.
 func ReadProgressDir(dir string) (Progress, bool) {
 	b, err := readReplaced(ProgressPath(dir))
 	if err != nil {
@@ -291,9 +292,9 @@ func DismissedDir(dir string) bool {
 // a crash right after the rename can still lose the new directory entry. The
 // write-once files whose loss would misreport a job close that gap with
 // writeFileAtomicDurable; the per-step progress file and the cancel sentinel stay
-// here (a directory fsync on the progress hot path would cost more than a hint
-// whose loss reads as "nothing known yet", and a lost cancel is a recoverable
-// control signal).
+// here. A lost progress write can hide the last step or the conversation id (see
+// ReadProgressDir for what is decided from them), which does not justify a directory
+// fsync on the progress hot path, and a lost cancel is a recoverable control signal.
 //
 // 0600 throughout: these files record prompts, agy output and job metadata,
 // which often embed source code, so they must not be readable by other users on
