@@ -85,7 +85,7 @@ When `retryable` is `false`, the note instead says to fix the cause rather than 
 - any other `timeout` keeps the `conversation_id` advice
 - a `quota_exhausted` note keeps its wait-for-reset advice without `conversation_id`, and adds that the cause may need fixing first when `error` names no reset time
 
-When no step was recorded for the run (`step_index` is absent), the conversation may not hold the prompt. A note that would continue the conversation, the transient `quota_exhausted` and sign-in ones included, then says to send the prompt again with `conversation_id`. MEASURED against agy 1.6.1 on Linux: in every run measured, the conversation held the prompt exactly when agy had reported a step. Runs with an unrecognized model, an unknown agent, a refused `json_schema` or no sign-in, and runs stopped right after agy named the conversation, ended without one. A quota wall was not measured.
+When no step was recorded for the run (`step_index` is absent), the conversation may not hold the prompt. A note that would continue the conversation, the transient `quota_exhausted` and sign-in ones included, then says to deal with the cause and send the prompt again with `conversation_id`. MEASURED against agy 1.6.1 on Linux: in every run measured, the conversation held the prompt exactly when agy had reported a step. Runs with an unrecognized model, an unknown agent, a refused `json_schema` or no sign-in, and runs stopped right after agy named the conversation, ended without one. A quota wall was not measured.
 
 ## agy's error verdict
 

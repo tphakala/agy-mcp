@@ -946,11 +946,11 @@ func TestStatusOutputRecoveryNoStep(t *testing.T) {
 		},
 		"generic": {
 			st:   manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonAgyError, ConversationID: "c1"},
-			want: "no result text was recovered. To carry on, " + sendAgain,
+			want: "no result text was recovered. To carry on, fix any cause named in error, then " + sendAgain,
 		},
 		"timeout, not retryable": {
 			st:   manager.Status{State: manager.StateFailed, FailureReason: manager.ReasonTimeout, Retryable: new(false), ConversationID: "c1"},
-			want: "no result text was recovered. To carry on, " + sendAgain,
+			want: "no result text was recovered. To carry on, fix any cause named in error, then " + sendAgain,
 		},
 	} {
 		if got := toStatusOutput(tt.st).Recovery; !strings.HasSuffix(got, tt.want) {
