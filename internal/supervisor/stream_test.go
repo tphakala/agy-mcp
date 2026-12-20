@@ -64,6 +64,17 @@ func TestConsumeStreamHappyPath(t *testing.T) {
 	}
 }
 
+// A run that ends right after its first step has step 0 on record: only the step type
+// tells it from "no step yet", and the recovery advice depends on that (issue #300).
+func TestConsumeStreamRecordsStepZero(t *testing.T) {
+	dir, _, _ := consume(t, `{"event":"init","conversation_id":"c-1"}
+{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}
+`)
+	if p := readProgress(t, dir); p.StepIndex != 0 || p.StepType != "user_input" {
+		t.Fatalf("progress = %+v, want step 0 user_input", p)
+	}
+}
+
 // Only agent_response deltas make up the response. A step of any other type
 // carries progress but must not be mixed into the answer.
 func TestConsumeStreamOnlyAppendsAgentResponse(t *testing.T) {
